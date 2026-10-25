@@ -50,6 +50,7 @@ SYNONYMS: dict[str, str] = {
     "futuristic": "Sci-Fi",
     "science fiction": "Sci-Fi",
     "scifi": "Sci-Fi",
+    "cyberpunk": "Sci-Fi",
     "robot": "Mecha",
     "robots": "Mecha",
     "funny": "Comedy",

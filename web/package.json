@@ -23,5 +23,9 @@
     "oxlint": "^1.79.0",
     "typescript": "~6.0.2",
     "vite": "^8.2.2"
+  },
+  "optionalDependencies": {
+    "@rolldown/binding-linux-x64-gnu": "^1.2.6",
+    "@rolldown/binding-win32-x64-msvc": "^1.2.6"
   }
 }

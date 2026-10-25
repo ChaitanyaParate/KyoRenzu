@@ -772,6 +772,7 @@ function App() {
   const [minScoreFilter, setMinScoreFilter] = useState<number>(0)
   const [formatFilter, setFormatFilter] = useState<'ALL' | 'TV' | 'MOVIE' | 'OVA'>('ALL')
   const [genresExcludeInput, setGenresExcludeInput] = useState('')
+  const [genresIncludeInput, setGenresIncludeInput] = useState('')
   const [showSavePresetModal, setShowSavePresetModal] = useState(false)
   const [presetNameInput, setPresetNameInput] = useState('')
   const [customPresets, setCustomPresets] = useState<CustomPreset[]>(() => {
@@ -1014,6 +1015,7 @@ function App() {
     setMinScoreFilter(0);
     setFormatFilter('ALL');
     setGenresExcludeInput('');
+    setGenresIncludeInput('');
     setToastMessage("Reset AI neural weights and filters to default");
     setTimeout(() => setToastMessage(null), 2500);
   };
@@ -1255,9 +1257,8 @@ function App() {
 
     const activeMinScore = overrideParams?.minScore !== undefined ? overrideParams.minScore : (minScoreFilter > 0 ? minScoreFilter : null);
     const activeFormats = overrideParams?.formats !== undefined ? overrideParams.formats : (formatFilter !== 'ALL' ? [formatFilter] : null);
-    const prefGenres = activePref ? activePref.split(',').map(s => s.trim()).filter(Boolean) : [];
-    const activeIncGenres = overrideParams?.genresInclude !== undefined ? overrideParams.genresInclude : (prefGenres.length > 0 ? prefGenres : null);
-    const activeExcGenres = overrideParams?.genresExclude !== undefined ? overrideParams.genresExclude : genresExcludeInput.split(',').map(s => s.trim()).filter(Boolean);
+    const activeIncGenres = overrideParams?.genresInclude !== undefined ? overrideParams.genresInclude : (genresIncludeInput.trim() ? genresIncludeInput.split(',').map(s => s.trim()).filter(Boolean) : null);
+    const activeExcGenres = overrideParams?.genresExclude !== undefined ? overrideParams.genresExclude : (genresExcludeInput.trim() ? genresExcludeInput.split(',').map(s => s.trim()).filter(Boolean) : null);
 
     try {
       const response = await fetch(`${API_BASE}/api/recommend`, {
@@ -2954,16 +2955,16 @@ function App() {
 
                     {/* ROW 2: 3-COLUMN MULTIMODAL PROMPT MATRIX */}
                     <div className="multimodal-prompt-grid" style={{ marginTop: '12px', gap: '12px' }}>
-                      {/* MODALITY 1: GENRES */}
+                      {/* MODALITY 1: GENRES & AESTHETIC */}
                       <div className="modality-card" style={{ padding: '12px 14px', gap: '6px' }}>
                         <div className="modality-title" style={{ fontSize: '0.78rem' }}>
                           <Tags size={13} color="var(--accent-primary)" />
-                          <span>Genres</span>
+                          <span>Genres & Aesthetic</span>
                         </div>
                         <input
                           type="text"
                           className="modality-input"
-                          placeholder="e.g. Action, Cyberpunk, Psychological, Sci-Fi..."
+                          placeholder="e.g. Action, Cyberpunk, Watercolor Pastel, Sci-Fi..."
                           value={preference}
                           onChange={(e) => setPreference(e.target.value)}
                           style={{ fontSize: '0.85rem', padding: '5px 0' }}
@@ -3237,19 +3238,34 @@ function App() {
                           </div>
                         </div>
 
-                        {/* GENRE EXCLUDE */}
-                        <div style={{ gridColumn: '1 / -1', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                          <label style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <FilterX size={12} color="var(--accent-secondary)" />
-                            <span>Exclude Genres (comma-separated):</span>
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="e.g. Harem, Ecchi, Kids..."
-                            value={genresExcludeInput}
-                            onChange={(e) => setGenresExcludeInput(e.target.value)}
-                            style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-specular)', borderRadius: '6px', color: '#FFFFFF', padding: '6px 10px', fontSize: '0.8rem', marginTop: '4px' }}
-                          />
+                        {/* HARD GENRE FILTERS (INCLUDE & EXCLUDE) */}
+                        <div style={{ gridColumn: '1 / -1', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
+                          <div>
+                            <label style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <Tags size={12} color="var(--accent-primary)" />
+                              <span>Require Genres (comma-separated):</span>
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. Action, Fantasy, Sci-Fi..."
+                              value={genresIncludeInput}
+                              onChange={(e) => setGenresIncludeInput(e.target.value)}
+                              style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-specular)', borderRadius: '6px', color: '#FFFFFF', padding: '6px 10px', fontSize: '0.8rem', marginTop: '4px' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <FilterX size={12} color="var(--accent-secondary)" />
+                              <span>Exclude Genres (comma-separated):</span>
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. Harem, Ecchi, Kids..."
+                              value={genresExcludeInput}
+                              onChange={(e) => setGenresExcludeInput(e.target.value)}
+                              style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-specular)', borderRadius: '6px', color: '#FFFFFF', padding: '6px 10px', fontSize: '0.8rem', marginTop: '4px' }}
+                            />
+                          </div>
                         </div>
 
                         {/* NEGATIVE REPULSOR & RESET */}

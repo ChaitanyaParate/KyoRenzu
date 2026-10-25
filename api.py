@@ -1625,20 +1625,21 @@ async def get_random_anime(nsfw: bool = False):
     if not CACHED_ROWIDS:
         raise HTTPException(status_code=404, detail="No anime found")
 
-    rid = random.choice(CACHED_ROWIDS)
-
-    def _fetch_random(row_id):
+    def _fetch_random():
         conn = get_db_connection(ANIME_DATA_DB_PATH, row_factory=sqlite3.Row)
-        if not nsfw:
-            anime = conn.execute("SELECT * FROM anime WHERE rowid = ? AND (genres NOT LIKE '%Hentai%' AND genres NOT LIKE '%Erotica%')", (row_id,)).fetchone()
-            if not anime:
-                anime = conn.execute("SELECT * FROM anime WHERE genres NOT LIKE '%Hentai%' AND genres NOT LIKE '%Erotica%' ORDER BY RANDOM() LIMIT 1").fetchone()
-        else:
-            anime = conn.execute('SELECT * FROM anime WHERE rowid = ?', (row_id,)).fetchone()
+        anime = None
+        for _ in range(8):
+            row_id = random.choice(CACHED_ROWIDS)
+            if not nsfw:
+                anime = conn.execute("SELECT * FROM anime WHERE rowid = ? AND (genres NOT LIKE '%Hentai%' AND genres NOT LIKE '%Erotica%')", (row_id,)).fetchone()
+            else:
+                anime = conn.execute('SELECT * FROM anime WHERE rowid = ?', (row_id,)).fetchone()
+            if anime:
+                break
         conn.close()
         return dict(anime) if anime else None
 
-    anime_dict = await run_in_threadpool(_fetch_random, rid)
+    anime_dict = await run_in_threadpool(_fetch_random)
     if anime_dict:
         if anime_dict.get('local_image_path'):
             anime_dict['cover_url'] = f"http://localhost:{API_PORT}/covers/{os.path.basename(anime_dict['local_image_path'])}"

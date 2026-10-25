@@ -5,7 +5,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build:react": "cd web && npm run build",
+    "build:react": "cd web && npm install && npm run build",
     "build:python": "./.build_venv/bin/pyinstaller api.spec --distpath dist/api",
     "build:electron": "electron-builder --linux AppImage",
     "build:electron:win": "electron-builder --win portable",

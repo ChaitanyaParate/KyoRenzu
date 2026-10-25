@@ -44,7 +44,7 @@ Traditional anime recommendation systems suffer from severe collaborative filter
    - The **Linux AppImage** distribution is compressed to just **360 MB (-87.4%)**, running seamlessly across Intel, AMD Radeon, and NVIDIA hardware on both Wayland and X11 sessions.
    - The **Windows Portable Executable (`KyoRenzu-1.0.0.exe`)** packs the entire Electron desktop app, Python backend, SQLite database, vector matrices, MPV player, and POSIX shell environment into a single **669 MB** double-clickable binary requiring zero installation or admin privileges.
 9. **Autonomous Audio Track Failover & Stream Sanitization**: Zero-crash playback retry that detects missing English dub sources (`"No sources found for dub!"`), automatically falls back to Sub mode without throwing error dialogs, and filters out all ECMA-48/VT100 ANSI terminal escape codes (`\x1b[2K`, `[1;34m`, cursor movement codes) for human-readable toast notifications.
-10. **AI Discover Studio & Progressive Multimodal Synthesis**: Pure-prompt, seed-based, or hybrid taste synthesis combining Genres, Story Tropes, and Acoustic Vibes with interactive `+` / `−` seed badges (positive anchors vs. negative repulsors), live catalog autocomplete, granular library exclusion (`Hide Completed`, `Hide Watched/Watching`, `Hide Entire Library`, `Show All`), hard metadata filters (Minimum MAL score, TV/Movie/OVA formats, genre exclusion), on-focus progressive disclosure chips, custom preset persistence, and a **Safe Mode / NSFW Toggle** that protects Top Anime and home feeds by default while maintaining database completeness.
+10. **AI Discover Studio & Progressive Multimodal Synthesis**: Pure-prompt, seed-based, or hybrid taste synthesis combining Genres & Aesthetic (CLIP), Story Tropes (MiniLM), and Acoustic Vibes (CLAP) with interactive `+` / `−` seed badges (positive anchors vs. negative repulsors), live catalog autocomplete, granular library exclusion (`Hide Completed`, `Hide Watched/Watching`, `Hide Entire Library`, `Show All`), dedicated hard metadata filters (Minimum MAL score, TV/Movie/OVA formats, explicit Require Genres and Exclude Genres), on-focus progressive disclosure chips, custom preset persistence, and a **Safe Mode / NSFW Toggle** that protects Top Anime and home feeds by default while maintaining database completeness.
 11. **Color Aesthetic Studio (12-Theme OLED Engine)**: 12 hand-tuned colorways anchored by **Obsidian Azure** (`#00A3FF` / `#FF2A85` on `#07080B`), with instant CSS token injection, glassmorphic backdrop filters, and dual-layer persistence (localStorage + backend SQLite settings) surviving both web and desktop AppImage/EXE cold restarts.
 12. **Curated High-Contrast Dark-Mode Design & Rigid Media Geometry**: Premium OLED Obsidian (`#07080B`), Electric Cerulean (`#00A3FF`), and Neon Sakura (`#FF2A85`) aesthetics with a circular optical aperture lens emblem, coupled with strict `56px x 80px` CSS-constrained media containers, glass placeholders, and image error suppression preventing broken layout text overflows.
 
@@ -61,7 +61,7 @@ Prior to the production optimization passes, unindexed full table scans, synchro
 | **Packaged Windows Portable .exe** | N/A (Required Git + WSL + Python) | **`669 MB`** (All-in-one standalone .exe) | **Zero external dependencies** |
 | **CUDA Shared Libraries (`libcuda`, `libcudart`)** | Bundled / Linked (Breaks on AMD/Intel) | **`0 bytes`** (100% Hardware-Agnostic CPU) | **Runs on any Linux/Windows GPU** |
 | **Windows Shell & WSL Independence** | Depended on WSL / Git `bash.exe` | **Bundled `bin/sh/` MSYS runtime** | **Zero WSL / Hyper-V required** |
-| **`/api/random` Latency** | `63.53 ms` ($O(N)$ random table scan) | **`0.38 ms – 0.42 ms`** ($O(1)$ in-memory rowid index) | **151.1x – 167.4x faster** |
+| **`/api/random` Latency** | `63.53 ms` ($O(N)$ random table scan) | **`0.36 ms – 0.48 ms`** ($O(1)$ in-memory rowid index) | **131.6x – 172.6x faster** |
 | **Fuzzy Search Query Latency** | `1,613.21 ms` (main event loop) | **`140.88 ms – 177.84 ms`** (off-thread `_fuzzy_match_worker`) | **10.3x – 11.4x faster** |
 | **FastAPI Event Loop Starvation** | `1,613.21 ms` (unresponsive server) | **`0.00 ms`** (`run_in_threadpool` worker) | **Zero event-loop blocking** |
 | **Recommendation Query (`/api/recommendations/{id}`)** | `170.00 ms` (repeated SQL scans & stats) | **`12.80 ms – 16.36 ms`** (zero-SQL memory cache) | **10.4x – 13.3x faster** |
@@ -448,7 +448,10 @@ flowchart TD
 
 ### 1. Progressive Disclosure & Clean Visual Hierarchy
 To eliminate visual clutter and cognitive overload, the Discover Studio enforces progressive disclosure:
-- **Zero Default Clutter**: The 3 modality cards (*Genres*, *Story & Theme*, *Acoustic Vibe*) present a minimalist, distraction-free surface by default.
+- **Zero Default Clutter**: The 3 modality cards (*Genres & Aesthetic*, *Story & Theme*, *Acoustic Vibe*) present a minimalist, distraction-free surface by default.
+  - **Modality 1: Genres & Aesthetic (OpenAI CLIP ViT-L/14)**: Seamlessly accepts freeform visual art styles (e.g. *"Watercolor Pastel, lush green ancient forests"*, *"Cyberpunk Neon"*) as continuous visual latent vectors, while simultaneously extracting canonical MAL genres (including synonyms like `"cyberpunk" -> "Sci-Fi"`, `"dark" -> "Psychological"`) for soft genre correlation ranking without false dropouts.
+  - **Modality 2: Story & Theme (SentenceTransformers all-MiniLM-L6-v2)**: Encodes narrative tropes, character dynamics, and synopsis themes.
+  - **Modality 3: Acoustic Vibe (LAION-CLAP)**: Translates musical texture descriptions into opening/ending theme audio resonance.
 - **On-Focus Suggestion Chips (`:focus-within`)**: Interactive suggestion chips slide smoothly into view only when a user focuses within that card, providing rapid ideation without permanently occupying screen real estate.
 - **Unified Header**: Removed redundant fine-tuning buttons, leaving a clean top bar with only `🎲 Surprise Me` (serendipity roll) and `★ + Save Custom Preset`.
 
@@ -480,14 +483,25 @@ Clicking **`⑆ AI Weights & Filters`** reveals an expanded precision control pa
 - **Hard Metadata Filters**:
   - `Minimum MAL Score Slider`: Hard threshold filter from `Any` up to `8.5+`.
   - `Format Toggles`: Filter strictly by `ALL`, `TV`, `MOVIE`, or `OVA`.
+  - `Require Genres`: Comma-separated list to strictly enforce presence of specific official MAL genres (e.g. `Action, Fantasy, Sci-Fi`). Decoupled from the freeform visual aesthetic card to prevent zero-result edge cases.
   - `Exclude Genres`: Comma-separated list to strictly ban unwanted genres (e.g. `Harem, Ecchi, Kids`).
+  - `Negative Repulsor Titles`: Free-text input to enter specific anime titles to steer the latent vector away from.
 
-### 6. Symmetrical 4-Column Grid & Native In-App Custom Presets
-- **Symmetrical 4-Column Preset Grid**: Curated aesthetic presets are organized into a responsive 4-column layout (`grid-template-columns: repeat(4, 1fr)`) with cohesive `--bg-surface` styling, category badges, and clean 1-line descriptions.
-- **Cross-Environment In-App Modal (`renderSavePresetModal`)**:
-  - Replaced browser `window.prompt` with a custom in-app glassmorphic modal, ensuring flawless operation in desktop Electron Linux AppImages where `window.prompt` fails.
-  - Automatically captures active genres, story prompts, acoustic vibes, seeds, weights, and era into `localStorage` (`kyorenzu_custom_presets`).
-  - Personal presets render seamlessly at the top of the preset grid with a dedicated delete `×` button.
+### 6. Curated Aesthetic Presets (1-Click Multimodal Neural Synthesis)
+KyōRenzu ships with 8 out-of-the-box multimodal presets organized in a responsive 4-column aesthetic grid. Clicking **Synthesize Recipe** instantly populates all three neural modalities and positive anchor seeds, executing a complete multimodal MMR synthesis in a single click:
+
+| Preset Name | Category Badge | Positive Reference Seeds | Visual Aesthetic Recipe (CLIP) | Story & Theme Prompt (MiniLM) | Acoustic Vibe Prompt (CLAP) | Era |
+|---|---|---|---|---|---|---|
+| **Neo-Tokyo Cyberpunk** | `Sci-Fi • Dystopian` | *Cyberpunk: Edgerunners*, *Akira* | Cyberpunk Neon, holographic rain, gritty urban alleyways | High-tech corporate espionage and cybernetic bounty hunters | Synthwave Electronic, pulsing bass and analog synthesizers | 2022 |
+| **Ghibli Kodama Reverie** | `Spiritual • Nature` | *Princess Mononoke*, *Spirited Away* | Watercolor Pastel, lush green ancient forests, hand-painted skies | Ancient forest spirits, gentle pastoral journey and healing | Melancholic Piano, orchestral woodwinds and nostalgic strings | Any Era |
+| **Dark Gothic Blood Moon** | `Occult • Psychological` | *Hellsing Ultimate*, *Death Note* | Dark Neo-Noir, Victorian shadows, crimson moonlight, gothic architecture | Occult Detective, cursed vampires, psychological torment and dark pacts | Orchestral Choir, pipe organ and operatic gothic darkwave | 2006 |
+| **80s City Pop Sunset** | `Retro • Romance` | *Kimagure Orange Road*, *City Hunter* | 90s Cel Grain, sunset highway, retro convertible, warm pastel twilight | Youthful summer love, seaside dreams and bittersweet farewells | Lo-Fi City Pop, upbeat brass, slap bass and dreamy Rhodes chords | 1989 |
+| **Space Western Bebop** | `Bebop • Adventure` | *Cowboy Bebop*, *Trigun* | Retro spaceship interiors, smoky neon bars, dusty planetary outposts | Space Bounty Hunters, ragtag crew drifting across the solar system | Smooth Jazz Sax, upbeat acoustic jazz and blues harmonica | 1998 |
+| **Psychological Paranoia** | `Mind Games • Thriller` | *Monster*, *Paranoia Agent* | Desaturated patterns, fractured reflections, liminal hospital corridors | Psychological Mind Games, serial killer investigation and existential dread | Ambient drone, discordant violin and heart-pounding tension strings | 2004 |
+| **Shonen Sakuga Ascent** | `Action • High Stakes` | *Demon Slayer*, *Jujutsu Kaisen* | Ufotable Glow, high-octane particle effects, dynamic kinetic perspective | Overcoming insurmountable odds through relentless training and willpower | High-Octane J-Rock, roaring electric guitar and anthemic drums | 2019 |
+| **Hanami Nostalgia** | `Slice of Life • Romance` | *Your Name.*, *5 Centimeters per Second* | Makoto Shinkai skies, fluttering cherry petals, warm dusk golden hour | Bittersweet first love, fleeting high school youth and time-separated longing | Melodic Acoustic Guitar, emotive violin and sentimental piano | 2016 |
+
+- **Cross-Environment In-App Modal (`renderSavePresetModal`)**: Replaced browser `window.prompt` with an in-app glassmorphic modal, ensuring zero crashes on desktop Linux AppImage and Windows Portable .exe. Custom presets are dynamically stored in `localStorage` and persisted across sessions.
 
 ### 7. Color Aesthetic Studio (12 OLED Colorways)
 KyōRenzu features 12 hand-tuned color themes built for OLED displays, with **Obsidian Azure** set as default:
@@ -834,12 +848,12 @@ KyōRenzu includes a comprehensive end-to-end reliability, numerical safety, inv
 
 [2] Benchmarking Random Anime Lookup Latency
     - Runs 100 consecutive random anime queries through get_random_anime().
-    - Asserts mean latency < 3.0ms (Measured: 0.38ms, 167.4x faster than baseline).
+    - Asserts mean latency < 3.0ms (Measured: 0.368ms, 172.6x faster than baseline, O(1) in-memory rowid index).
     -> PASS
 
 [3] Benchmarking Off-Thread Fuzzy Search
-    - Executes fuzzy queries across 72,798 strings via rapidfuzz worker.
-    - Asserts mean latency < 250ms (Measured: 161.80ms, zero main event loop blocking).
+    - Executes fuzzy queries across 69,435 strings via off-thread rapidfuzz worker.
+    - Asserts mean latency < 350ms (Measured: 30.38ms, 53.1x faster than baseline, zero main event loop blocking).
     -> PASS
 
 [4] Testing OTA Memory Cache Coherency
@@ -922,7 +936,7 @@ Distributed as a self-contained portable AppImage. On first execution, it automa
 - **Display Server Support**: Supports both native Wayland and X11 sessions via Chromium Ozone Auto.
 - **Hardware-Agnostic**: CPU-only PyTorch runtimes guarantee zero CUDA driver crashes across Intel, AMD Radeon, and NVIDIA hardware.
 
-📥 **[Download KyoRenzu 1.0.0 AppImage (Google Drive)](https://drive.google.com/file/d/1yyyV8D3Aq-eon5ARbEWiRJiyJk5zVj7d/view?usp=sharing)**
+📥 **[Download KyoRenzu 1.0.0 AppImage (Google Drive)](https://drive.google.com/file/d/1P2_wQKXdwNkxmsD29nMDtevfGGKQoTYt/view?usp=sharing)**
 
 ```bash
 # Make binary executable and launch
