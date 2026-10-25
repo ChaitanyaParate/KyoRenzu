@@ -21,10 +21,10 @@ BATCH_SIZE = 128
 # ── Device selection (GPU preferred, CPU fallback) ───────────────────────────
 if torch.cuda.is_available() and os.environ.get("FORCE_CPU") != "1":
     DEVICE = "cuda"
-    print(f"[embed_synopsis] ✔ GPU detected: {torch.cuda.get_device_name(0)}")
+    print(f"[embed_synopsis] [OK] GPU detected: {torch.cuda.get_device_name(0)}")
 else:
     DEVICE = "cpu"
-    print("[embed_synopsis] ⚠ CUDA not available or FORCE_CPU=1. Running on CPU.")
+    print("[embed_synopsis] [!] CUDA not available or FORCE_CPU=1. Running on CPU.")
 print(f"[embed_synopsis] Device: {DEVICE}")
 
 # ── Load model ───────────────────────────────────────────────────────────────
@@ -37,7 +37,7 @@ def load_existing_index():
         with open(INDEX_PATH, "r") as f:
             index = json.load(f)  # {str(mal_id): row_idx}
         embeddings = np.load(EMBEDDINGS_PATH)
-        print(f"[embed_synopsis] Resuming — {len(index)} embeddings already computed.")
+        print(f"[embed_synopsis] Resuming -- {len(index)} embeddings already computed.")
         return index, list(embeddings)
     return {}, []
 
@@ -71,7 +71,7 @@ def main():
     print(f"[embed_synopsis] {len(pending)} synopses left to embed.")
 
     if not pending:
-        print("[embed_synopsis] Nothing to do — index is complete.")
+        print("[embed_synopsis] Nothing to do -- index is complete.")
         return
 
     # ── Batch embed ──────────────────────────────────────────────────────────
@@ -113,8 +113,8 @@ def main():
 
     # ── Save ─────────────────────────────────────────────────────────────────
     save_index(index, embeddings_list)
-    print(f"[embed_synopsis] Done. Saved {len(embeddings_list)} embeddings → {EMBEDDINGS_PATH}")
-    print(f"[embed_synopsis] Index saved → {INDEX_PATH}")
+    print(f"[embed_synopsis] Done. Saved {len(embeddings_list)} embeddings -> {EMBEDDINGS_PATH}")
+    print(f"[embed_synopsis] Index saved -> {INDEX_PATH}")
 
 if __name__ == "__main__":
     main()

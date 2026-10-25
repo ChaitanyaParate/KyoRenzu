@@ -232,7 +232,8 @@ def _load_audio_index():
             _audio_matrix = np.array([], dtype=np.float32)
             _audio_index = {}
             return
-        raw = np.load(AUDIO_EMBEDDINGS_PATH)
+        with open(AUDIO_EMBEDDINGS_PATH, "rb") as f:
+            raw = np.load(f)
         _audio_matrix = _normalize_embeddings(raw)
         with open(AUDIO_INDEX_PATH, "r") as f:
             _audio_index = json.load(f)
@@ -249,7 +250,8 @@ def _load_synopsis_index():
                 f"Synopsis index not found. Please run:\n"
                 f"  python embed_synopsis.py\n"
             )
-        raw = np.load(SYNOPSIS_EMBEDDINGS_PATH)
+        with open(SYNOPSIS_EMBEDDINGS_PATH, "rb") as f:
+            raw = np.load(f)
         _synopsis_matrix = _normalize_embeddings(raw)
         _synopsis_matrix = _sanitize_subnormal_mantissa(_synopsis_matrix)
         with open(SYNOPSIS_INDEX_PATH, "r") as f:
@@ -289,7 +291,7 @@ def _build_genre_correlation() -> dict:
     try:
         with open(GENRE_CORR_PATH, "w") as f:
             json.dump(serialisable, f, indent=2, sort_keys=True)
-        print(f"[recommender] Saved genre correlation → {GENRE_CORR_PATH}")
+        print(f"[recommender] Saved genre correlation -> {GENRE_CORR_PATH}")
     except Exception as e:
         print(f"[recommender] Warning: could not persist genre correlation: {e}")
 
@@ -327,7 +329,8 @@ def _load_index():
                 f"to precompute CLIP embeddings for all cover images."
             )
 
-        raw = np.load(EMBEDDINGS_PATH)
+        with open(EMBEDDINGS_PATH, "rb") as f:
+            raw = np.load(f)
         _embeddings_matrix = _normalize_embeddings(raw)
         _embeddings_matrix = _sanitize_subnormal_mantissa(_embeddings_matrix)
         with open(INDEX_PATH, "r") as f:

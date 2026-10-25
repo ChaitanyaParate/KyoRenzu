@@ -1,4 +1,16 @@
+import os
 import sys
+os.environ["PYTHONIOENCODING"] = "utf-8"
+os.environ["PYTHONUTF8"] = "1"
+if sys.platform == "win32":
+    try:
+        if hasattr(sys.stdout, 'reconfigure'):
+            sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        if hasattr(sys.stderr, 'reconfigure'):
+            sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+
 if len(sys.argv) > 1 and sys.argv[1] == "--auto-select":
     import auto_selector
     auto_selector.main()
@@ -74,13 +86,20 @@ def cleanup_all_subprocesses():
     """Tears down all active subprocess process groups spawned by api.py on shutdown."""
     with _pgid_lock:
         for pgid in list(ACTIVE_SUBPROCESS_PGIDS):
-            try:
-                os.killpg(pgid, signal.SIGTERM)
-                print(f"[api] Cleaned up active child process group {pgid}")
-            except (ProcessLookupError, PermissionError):
-                pass
-            except Exception as e:
-                print(f"[api] Error killing pgid {pgid}: {e}")
+            if IS_WINDOWS:
+                try:
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pgid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    print(f"[api] Cleaned up active child process tree PID {pgid}")
+                except Exception as e:
+                    print(f"[api] Error killing PID {pgid}: {e}")
+            else:
+                try:
+                    os.killpg(pgid, signal.SIGTERM)
+                    print(f"[api] Cleaned up active child process group {pgid}")
+                except (ProcessLookupError, PermissionError):
+                    pass
+                except Exception as e:
+                    print(f"[api] Error killing pgid {pgid}: {e}")
         ACTIVE_SUBPROCESS_PGIDS.clear()
 
 atexit.register(cleanup_all_subprocesses)
@@ -90,11 +109,12 @@ CACHED_ROWIDS: List[int] = []
 SEARCH_TITLE_MAP: Dict[int, dict] = {}
 SEARCH_CHOICES: List[tuple] = []  # [(mal_id, title_str)]
 SEARCH_STRINGS: List[str] = []
+SEARCH_ENTRIES: List[tuple] = []  # [(mal_id, title_str, title_lower, score, members)]
 _memory_cache_lock = threading.Lock()
 
 def init_memory_caches():
     """Initializes in-memory rowids, search candidates, and title mapping for <1ms access."""
-    global CACHED_ROWIDS, SEARCH_TITLE_MAP, SEARCH_CHOICES, SEARCH_STRINGS
+    global CACHED_ROWIDS, SEARCH_TITLE_MAP, SEARCH_CHOICES, SEARCH_STRINGS, SEARCH_ENTRIES
     with _memory_cache_lock:
         if os.path.exists(ANIME_DATA_DB_PATH):
             try:
@@ -103,34 +123,43 @@ def init_memory_caches():
                 c.execute("SELECT rowid FROM anime")
                 CACHED_ROWIDS = [r[0] for r in c.fetchall()]
                 
-                c.execute("SELECT mal_id, title, title_english, title_japanese, genres, score, local_image_path FROM anime")
+                c.execute("SELECT mal_id, title, title_english, title_japanese, genres, score, members, local_image_path FROM anime")
                 rows = c.fetchall()
                 conn.close()
                 
                 tmap = {}
                 choices = []
-                for mid, title, en, jp, gen, sc, img in rows:
+                entries = []
+                seen_pairs = set()
+                for mid, title, en, jp, gen, sc, mem, img in rows:
+                    sc_val = float(sc) if sc else 0.0
+                    mem_val = int(mem) if mem else 0
                     tmap[mid] = {
                         "title": title or "",
                         "title_english": en or "",
                         "title_japanese": jp or "",
                         "genres": gen or "",
-                        "score": sc or 0.0,
+                        "score": sc_val,
+                        "members": mem_val,
                         "local_image_path": img
                     }
-                    if title: choices.append((mid, title))
-                    if en: choices.append((mid, en))
-                    if jp: choices.append((mid, jp))
+                    for t_item in [title, en, jp]:
+                        if t_item and (mid, t_item) not in seen_pairs:
+                            seen_pairs.add((mid, t_item))
+                            choices.append((mid, t_item))
+                            entries.append((mid, t_item, t_item.lower(), sc_val, mem_val))
+                            
                 SEARCH_TITLE_MAP = tmap
                 SEARCH_CHOICES = choices
+                SEARCH_ENTRIES = entries
                 SEARCH_STRINGS = [c[1] for c in choices]
-                print(f"[api] Pre-cached {len(CACHED_ROWIDS)} rowids and {len(SEARCH_CHOICES)} search candidates.")
+                print(f"[api] Pre-cached {len(CACHED_ROWIDS)} rowids and {len(SEARCH_ENTRIES)} search candidates.")
             except Exception as e:
                 print(f"[api] Error pre-caching memory data: {e}")
 
 def refresh_memory_caches(new_rows: List[dict]):
     """Thread-safe update of memory caches when new anime are upserted from AniList."""
-    global CACHED_ROWIDS, SEARCH_TITLE_MAP, SEARCH_CHOICES, SEARCH_STRINGS
+    global CACHED_ROWIDS, SEARCH_TITLE_MAP, SEARCH_CHOICES, SEARCH_STRINGS, SEARCH_ENTRIES
     with _memory_cache_lock:
         if not new_rows or not os.path.exists(ANIME_DATA_DB_PATH):
             return
@@ -148,20 +177,23 @@ def refresh_memory_caches(new_rows: List[dict]):
                 
                 t = item.get("title") or ""
                 en = item.get("title_english") or ""
+                jp = item.get("title_japanese") or ""
+                sc_val = float(item.get("score") or 0.0)
+                mem_val = int(item.get("members") or 0)
                 SEARCH_TITLE_MAP[mid] = {
                     "title": t,
                     "title_english": en,
-                    "title_japanese": item.get("title_japanese") or "",
+                    "title_japanese": jp,
                     "genres": item.get("genres") or "",
-                    "score": item.get("score") or 0.0,
+                    "score": sc_val,
+                    "members": mem_val,
                     "local_image_path": item.get("local_image_path")
                 }
-                if t:
-                    SEARCH_CHOICES.append((mid, t))
-                    SEARCH_STRINGS.append(t)
-                if en:
-                    SEARCH_CHOICES.append((mid, en))
-                    SEARCH_STRINGS.append(en)
+                for t_item in [t, en, jp]:
+                    if t_item:
+                        SEARCH_CHOICES.append((mid, t_item))
+                        SEARCH_STRINGS.append(t_item)
+                        SEARCH_ENTRIES.append((mid, t_item, t_item.lower(), sc_val, mem_val))
             conn.close()
             recommender.refresh_anime_cache(new_rows)
         except Exception as e:
@@ -187,34 +219,119 @@ check_dataset_status()
 
 def _download_dataset_thread():
     DATASET_STATUS["state"] = "downloading"
+    DATASET_STATUS["progress"] = 1
+    DATASET_STATUS["message"] = "Initializing dataset download..."
+    
     files_to_download = [
-        ("1gvDU8N6zlllGrVK5xgSV22CSPeq5xeaT", ANIME_DATA_DB_PATH, "anime_data.db"),
-        ("1E7Mw9rwelWwTLnQPWeekNHx8ppnkBpHq", COVER_EMBEDDINGS_PATH, "cover_embeddings.npy"),
-        ("1x7yhpGhaiRlJksSmeHZ8u4DKFEGBP4oW", SYNOPSIS_EMBEDDINGS_PATH, "synopsis_embeddings.npy")
+        ("1gvDU8N6zlllGrVK5xgSV22CSPeq5xeaT", ANIME_DATA_DB_PATH, "anime_data.db", 25_665_536),
+        ("1E7Mw9rwelWwTLnQPWeekNHx8ppnkBpHq", COVER_EMBEDDINGS_PATH, "cover_embeddings.npy", 92_268_672),
+        ("1x7yhpGhaiRlJksSmeHZ8u4DKFEGBP4oW", SYNOPSIS_EMBEDDINGS_PATH, "synopsis_embeddings.npy", 33_833_088),
     ]
     covers_zip_path = os.path.join(APP_DATA_DIR, "covers.zip")
-    files_to_download.append(("13b6bWJVhjUF_ILPjRIJfpvgyjBF53o-d", covers_zip_path, "covers.zip"))
     
+    # Check if covers are already extracted
+    covers_already_extracted = os.path.exists(COVERS_DIR) and len(os.listdir(COVERS_DIR)) >= 1000
+    if not covers_already_extracted:
+        files_to_download.append(("13b6bWJVhjUF_ILPjRIJfpvgyjBF53o-d", covers_zip_path, "covers.zip", 2_698_322_025))
+
+    total_expected_bytes = sum(f[3] for f in files_to_download)
+    downloaded_bytes_so_far = 0
+    total_files = len(files_to_download)
+
     try:
-        total_files = len(files_to_download)
-        for idx, (file_id, dest_path, name) in enumerate(files_to_download):
-            DATASET_STATUS["message"] = f"Downloading {name} ({idx+1}/{total_files})..."
-            DATASET_STATUS["progress"] = int((idx / (total_files + 1)) * 100)
-            gdown.download(id=file_id, output=dest_path, quiet=False, resume=True)
-            if not os.path.exists(dest_path) or os.path.getsize(dest_path) == 0:
-                raise RuntimeError(f"File {name} download failed or has 0 bytes.")
+        for idx, (file_id, dest_path, name, expected_size) in enumerate(files_to_download):
+            # Check if file already completely downloaded
+            if os.path.exists(dest_path) and os.path.getsize(dest_path) >= int(expected_size * 0.95):
+                print(f"[api] {name} already downloaded and verified ({os.path.getsize(dest_path)} bytes), skipping.")
+                downloaded_bytes_so_far += expected_size
+                continue
+
+            last_progress_time = [0.0]
+            prev_file_bytes = downloaded_bytes_so_far
+
+            def make_progress_cb(f_name=name, f_idx=idx + 1, f_total=total_files, exp_size=expected_size, prev_bytes=prev_file_bytes):
+                def on_progress(cur_bytes, cur_total):
+                    now = time.time()
+                    if now - last_progress_time[0] < 0.25 and cur_bytes < (cur_total or exp_size):
+                        return
+                    last_progress_time[0] = now
+                    cur_mb = cur_bytes / (1024 * 1024)
+                    tot_mb = (cur_total or exp_size) / (1024 * 1024)
+                    file_pct = int((cur_bytes / (cur_total or exp_size)) * 100) if (cur_total or exp_size) > 0 else 0
+                    
+                    overall_bytes = prev_bytes + cur_bytes
+                    overall_pct = min(85, int((overall_bytes / max(1, total_expected_bytes)) * 85))
+                    
+                    DATASET_STATUS["progress"] = max(1, overall_pct)
+                    DATASET_STATUS["message"] = f"Downloading {f_name} ({f_idx}/{f_total}): {cur_mb:.1f} MB / {tot_mb:.1f} MB ({file_pct}%)"
+                return on_progress
+
+            max_retries = 5
+            download_success = False
+            last_err = None
+
+            for attempt in range(max_retries):
+                try:
+                    # Clean up partial/empty file before downloading
+                    if os.path.exists(dest_path) and os.path.getsize(dest_path) < int(expected_size * 0.95):
+                        try:
+                            os.remove(dest_path)
+                        except OSError:
+                            pass
+
+                    DATASET_STATUS["message"] = f"Connecting to download {name} ({idx+1}/{total_files})..."
+                    gdown.download(
+                        id=file_id,
+                        output=dest_path,
+                        quiet=True,
+                        resume=False,
+                        retries=3,
+                        user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                        progress=make_progress_cb()
+                    )
+                    
+                    if os.path.exists(dest_path) and os.path.getsize(dest_path) >= int(expected_size * 0.90):
+                        download_success = True
+                        downloaded_bytes_so_far += os.path.getsize(dest_path)
+                        break
+                    else:
+                        actual_sz = os.path.getsize(dest_path) if os.path.exists(dest_path) else 0
+                        raise RuntimeError(f"Downloaded file {name} is smaller than expected ({actual_sz} vs {expected_size})")
+                except Exception as err:
+                    last_err = err
+                    print(f"[api] gdown attempt {attempt+1}/{max_retries} failed for {name}: {err}")
+                    DATASET_STATUS["message"] = f"Retrying {name} (attempt {attempt+2}/{max_retries})..."
+                    time.sleep(2 * (attempt + 1))
+
+            if not download_success:
+                raise RuntimeError(f"File {name} download failed after {max_retries} attempts: {last_err}")
+
+        # Extract covers.zip if it exists
+        if os.path.exists(covers_zip_path):
+            DATASET_STATUS["message"] = "Extracting covers.zip (this may take 1-2 minutes)..."
+            DATASET_STATUS["progress"] = 85
             
-        DATASET_STATUS["message"] = "Extracting covers.zip (this may take a few minutes)..."
-        DATASET_STATUS["progress"] = 85
-        
-        with zipfile.ZipFile(covers_zip_path, 'r') as zip_ref:
-            zip_ref.extractall(APP_DATA_DIR)
-            
-        os.remove(covers_zip_path)
-        
+            with zipfile.ZipFile(covers_zip_path, 'r') as zip_ref:
+                file_list = [m for m in zip_ref.namelist() if not m.endswith('/')]
+                total_entries = len(file_list)
+                for i, member in enumerate(file_list):
+                    zip_ref.extract(member, APP_DATA_DIR)
+                    if i % 1000 == 0:
+                        extract_pct = 85 + int((i / max(1, total_entries)) * 12)
+                        DATASET_STATUS["progress"] = extract_pct
+                        DATASET_STATUS["message"] = f"Extracting covers: {i}/{total_entries} files ({extract_pct}%)..."
+
+            try:
+                os.remove(covers_zip_path)
+            except OSError:
+                pass
+
+        DATASET_STATUS["message"] = "Initializing database and search indexes..."
+        DATASET_STATUS["progress"] = 98
+
         init_db()
         init_memory_caches()
-        
+
         DATASET_STATUS["state"] = "ready"
         DATASET_STATUS["progress"] = 100
         DATASET_STATUS["message"] = "Dataset successfully installed and verified!"
@@ -471,9 +588,9 @@ async def run_ota_sync():
 
         try:
             query = """
-            query ($page: Int, $status_in: [MediaStatus], $sort: [MediaSort]) {
+            query ($page: Int, $status_in: [MediaStatus], $sort: [MediaSort], $isAdult: Boolean) {
               Page(page: $page, perPage: 50) {
-                media(type: ANIME, status_in: $status_in, sort: $sort) {
+                media(type: ANIME, status_in: $status_in, sort: $sort, isAdult: $isAdult) {
                   id
                   idMal
                   title { romaji english }
@@ -487,6 +604,7 @@ async def run_ota_sync():
                   format
                   status
                   popularity
+                  isAdult
                 }
               }
             }
@@ -494,7 +612,10 @@ async def run_ota_sync():
             specs = [
                 {"status_in": ["RELEASING", "NOT_YET_RELEASED"], "sort": ["POPULARITY_DESC"]},
                 {"status_in": ["RELEASING"], "sort": ["UPDATED_AT_DESC"]},
-                {"status_in": ["RELEASING", "FINISHED"], "sort": ["TRENDING_DESC"]}
+                {"status_in": ["RELEASING", "FINISHED"], "sort": ["TRENDING_DESC"]},
+                # Adult specs to ensure Hentai, Erotica, and 18+ anime are populated in local DB with covers
+                {"status_in": ["RELEASING", "FINISHED", "NOT_YET_RELEASED"], "sort": ["POPULARITY_DESC"], "isAdult": True},
+                {"status_in": ["RELEASING", "FINISHED"], "sort": ["UPDATED_AT_DESC"], "isAdult": True}
             ]
 
             raw_media = []
@@ -722,7 +843,7 @@ async def get_system_status(diag_token: Optional[str] = None):
 async def start_download():
     if DATASET_STATUS["state"] in ["downloading", "ready"]:
         return {"status": "already_running_or_ready"}
-    t = threading.Thread(target=_download_dataset_thread)
+    t = threading.Thread(target=_download_dataset_thread, daemon=True)
     t.start()
     return {"status": "started"}
 
@@ -758,6 +879,7 @@ class RecommendRequest(BaseModel):
     formats: Optional[list[str]] = None
     genres_include: Optional[list[str]] = None
     genres_exclude: Optional[list[str]] = None
+    nsfw: Optional[bool] = False
 
 def _compute_recommendations_sync(req: RecommendRequest):
     try:
@@ -883,6 +1005,12 @@ def _compute_recommendations_sync(req: RecommendRequest):
         n_candidates = max(req.top_n * 5, 150) + ((len(genre_filter) * 50) if genre_filter else 0)
         fetch_n = req.top_n + len(liked_anime) + (len(negative_anime) if negative_anime else 0) + len(user_excluded_ids) + 50
         
+        effective_genres_exclude = list(req.genres_exclude) if req.genres_exclude else []
+        if not req.nsfw:
+            for adult_genre in ["Hentai", "Erotica"]:
+                if adult_genre not in effective_genres_exclude:
+                    effective_genres_exclude.append(adult_genre)
+
         results = core_recommend(
             liked_anime=liked_anime if liked_anime else None,
             preference_text_embed=text_embedding,
@@ -903,7 +1031,7 @@ def _compute_recommendations_sync(req: RecommendRequest):
             min_score=req.min_score,
             formats=req.formats,
             genres_include=req.genres_include,
-            genres_exclude=req.genres_exclude,
+            genres_exclude=effective_genres_exclude if effective_genres_exclude else None,
         )
         
         if not results:
@@ -993,18 +1121,21 @@ async def get_recommendations(req: RecommendRequest):
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
-def get_library_sqlite():
+def get_library_sqlite(nsfw: bool = False):
     conn = get_db_connection(ANIME_DATA_DB_PATH, row_factory=sqlite3.Row)
     c = conn.cursor()
     
     categories = ["Action", "Romance", "Comedy", "Sci-Fi", "Drama", "Fantasy", "Thriller", "Slice of Life"]
+    if nsfw:
+        categories.append("Hentai")
     library_data = []
+    adult_filter = " AND (genres NOT LIKE '%Hentai%' AND genres NOT LIKE '%Erotica%')" if not nsfw else ""
     
     for cat in categories:
-        c.execute("""
+        c.execute(f"""
             SELECT title, title_english, score, genres, local_image_path, theme_local_path, synopsis, year, episodes
             FROM anime 
-            WHERE genres LIKE ? AND local_image_path IS NOT NULL
+            WHERE genres LIKE ? AND local_image_path IS NOT NULL {adult_filter}
             ORDER BY members DESC 
             LIMIT 15
         """, (f'%{cat}%',))
@@ -1045,9 +1176,13 @@ def get_library_sqlite():
         "categories": library_data
     }
 
-# Memory Cache
-_LIBRARY_CACHE = None
-_LIBRARY_CACHE_TIME = 0
+# Memory Cache segregated by nsfw mode
+_LIBRARY_CACHE: Dict[bool, Any] = {}
+_LIBRARY_CACHE_TIME: Dict[bool, float] = {}
+
+def get_library_cache_path(nsfw: bool) -> str:
+    base, ext = os.path.splitext(LIBRARY_CACHE_PATH)
+    return f"{base}.{'nsfw' if nsfw else 'safe'}{ext}"
 
 def upsert_anime_to_db(item: dict, cover_url: str, synopsis: str):
     """Dynamically inserts missing anime from AniList into the local SQLite database and refreshes memory caches."""
@@ -1124,29 +1259,89 @@ async def download_and_save_cover(mal_id: int, url: str):
     except Exception as e:
         print(f"Failed to download cover for {mal_id}: {e}")
 
+async def sync_adult_anime_background():
+    """Background task: Fetches popular & recent adult anime (Hentai & Erotica) from AniList to guarantee local DB and cover images are always fully populated regardless of user safe mode choice."""
+    try:
+        adult_query = """
+        query {
+          Page(page: 1, perPage: 40) {
+            media(type: ANIME, isAdult: true, sort: [POPULARITY_DESC, UPDATED_AT_DESC]) {
+              id
+              idMal
+              title { romaji english }
+              coverImage { extraLarge large }
+              bannerImage
+              genres
+              episodes
+              seasonYear
+              description
+              averageScore
+              format
+              status
+              popularity
+              isAdult
+            }
+          }
+        }
+        """
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post("https://graphql.anilist.co", json={"query": adult_query})
+            if resp.status_code == 200:
+                data = resp.json().get('data', {}).get('Page', {}).get('media', [])
+                for item in data:
+                    mal_id = item.get('idMal')
+                    if not mal_id: continue
+                    cover_img = item.get('coverImage', {}).get('extraLarge') or item.get('coverImage', {}).get('large')
+                    synopsis = (item.get('description') or "").replace("<br>", " ").replace("<i>", "").replace("</i>", "").replace("\n", " ").strip()
+                    upsert_anime_to_db(item, cover_img, synopsis)
+                    if cover_img:
+                        local_path = os.path.join(COVERS_DIR, f"{mal_id}.jpg")
+                        if not os.path.exists(local_path):
+                            await download_and_save_cover(mal_id, cover_img)
+    except Exception as e:
+        print(f"[api] Adult background sync error: {e}")
+
 @app.get("/api/library")
-async def get_library(background_tasks: BackgroundTasks):
+async def get_library(background_tasks: BackgroundTasks, nsfw: bool = False):
     global _LIBRARY_CACHE, _LIBRARY_CACHE_TIME
     try:
-        # Check cache (1 hour)
-        if _LIBRARY_CACHE and time.time() - _LIBRARY_CACHE_TIME < 3600:
-            return _LIBRARY_CACHE
+        # Guarantee continuous adult anime database population and cover downloads in background regardless of mode
+        background_tasks.add_task(sync_adult_anime_background)
+
+        cache_file = get_library_cache_path(nsfw)
+        # Check in-memory cache (1 hour)
+        if nsfw in _LIBRARY_CACHE and time.time() - _LIBRARY_CACHE_TIME.get(nsfw, 0) < 3600:
+            return _LIBRARY_CACHE[nsfw]
+
+        # Check disk cache
+        if os.path.exists(cache_file) and (time.time() - os.path.getmtime(cache_file) < 3600):
+            try:
+                with open(cache_file, 'r', encoding='utf-8') as f:
+                    cached_data = json.load(f)
+                    _LIBRARY_CACHE[nsfw] = cached_data
+                    _LIBRARY_CACHE_TIME[nsfw] = time.time()
+                    return cached_data
+            except Exception:
+                pass
 
         try:
             hero_animes = []
             categories = [
-                {"id": "recent", "name": "Recently Updated", "sort": "UPDATED_AT_DESC", "status": "RELEASING"},
-                {"id": "upcoming", "name": "Upcoming Anime", "sort": "POPULARITY_DESC", "status": "NOT_YET_RELEASED"},
-                {"id": "new", "name": "New Release", "sort": "START_DATE_DESC", "status": "RELEASING"},
-                {"id": "completed", "name": "Just Completed", "sort": "END_DATE_DESC", "status": "FINISHED"}
+                {"id": "recent", "name": "Recently Updated", "sort": "UPDATED_AT_DESC", "status": "RELEASING", "isAdult": False},
+                {"id": "upcoming", "name": "Upcoming Anime", "sort": "POPULARITY_DESC", "status": "NOT_YET_RELEASED", "isAdult": False},
+                {"id": "new", "name": "New Release", "sort": "START_DATE_DESC", "status": "RELEASING", "isAdult": False},
+                {"id": "completed", "name": "Just Completed", "sort": "END_DATE_DESC", "status": "FINISHED", "isAdult": False}
             ]
+            if nsfw:
+                categories.append({"id": "adult", "name": "Adult & Erotica (18+)", "sort": "POPULARITY_DESC", "status": None, "isAdult": True})
+
             library_data = []
             
             async with httpx.AsyncClient(timeout=15.0) as client:
                 # 1. Fetch Top Trending for Heroes via AniList
                 hero_query = """
                 query {
-                  Page(page: 1, perPage: 20) {
+                  Page(page: 1, perPage: 25) {
                     media(sort: TRENDING_DESC, type: ANIME, status: RELEASING) {
                       idMal
                       title { romaji english }
@@ -1159,18 +1354,50 @@ async def get_library(background_tasks: BackgroundTasks):
                       averageScore
                       format
                       popularity
+                      isAdult
                     }
                   }
                 }
                 """
                 resp_hero = await client.post("https://graphql.anilist.co", json={"query": hero_query})
-                resp_hero.raise_for_status()
-                
+                hero_items = resp_hero.json().get('data', {}).get('Page', {}).get('media', [])
+                if nsfw:
+                    try:
+                        adult_hero_query = """
+                        query {
+                          Page(page: 1, perPage: 10) {
+                            media(sort: TRENDING_DESC, type: ANIME, isAdult: true) {
+                              idMal
+                              title { romaji english }
+                              coverImage { extraLarge }
+                              bannerImage
+                              genres
+                              episodes
+                              seasonYear
+                              description
+                              averageScore
+                              format
+                              popularity
+                              isAdult
+                            }
+                          }
+                        }
+                        """
+                        resp_adult_h = await client.post("https://graphql.anilist.co", json={"query": adult_hero_query})
+                        if resp_adult_h.status_code == 200:
+                            adult_heroes = resp_adult_h.json().get('data', {}).get('Page', {}).get('media', [])
+                            mixed_heroes = []
+                            for i in range(max(len(hero_items), len(adult_heroes))):
+                                if i < len(hero_items): mixed_heroes.append(hero_items[i])
+                                if i < len(adult_heroes) and (i % 2 == 0): mixed_heroes.append(adult_heroes[i])
+                            hero_items = mixed_heroes
+                    except Exception as h_err:
+                        print(f"[api] Adult hero fetch error: {h_err}")
+
                 valid_heroes = []
-                for item in resp_hero.json().get('data', {}).get('Page', {}).get('media', []):
+                for item in hero_items:
                     # Anikoto-style filtering: Only allow anime with actual banner images in the Hero section!
                     if not item.get('bannerImage'): continue
-                    if len(valid_heroes) >= 5: break
                     
                     mal_id = item.get('idMal')
                     if not mal_id: continue
@@ -1182,6 +1409,18 @@ async def get_library(background_tasks: BackgroundTasks):
                         background_tasks.add_task(download_and_save_cover, mal_id, item.get('coverImage', {}).get('extraLarge'))
                     
                     synopsis = (item.get('description') or "").replace("<br>", "").replace("<i>", "").replace("</i>", "")
+                    
+                    # Always upsert discovered item into DB
+                    upsert_anime_to_db(item, cover_url, synopsis)
+
+                    # Safe mode filtering: Hide adult media (Hentai, Erotica, isAdult: True)
+                    # Ecchi/Comedy shows (like Food Wars & Kill la Kill) have isAdult: False and are preserved
+                    is_adult_media = bool(item.get('isAdult'))
+                    genres_lower = [g.lower() for g in item.get('genres', [])]
+                    if not nsfw and (is_adult_media or 'hentai' in genres_lower or 'erotica' in genres_lower):
+                        continue
+
+                    if len(valid_heroes) >= 5: continue
                     
                     hero_animes.append({
                         "mal_id": mal_id,
@@ -1198,16 +1437,13 @@ async def get_library(background_tasks: BackgroundTasks):
                         "banner_url": item.get('bannerImage'),
                         "theme_url": theme_url
                     })
-                    
-                    upsert_anime_to_db(item, cover_url, synopsis)
-                        
                     valid_heroes.append(item)
                 
                 # 2. Fetch Categories via AniList
                 cat_query = """
-                query ($sort: [MediaSort], $status: MediaStatus) {
+                query ($sort: [MediaSort], $status: MediaStatus, $isAdult: Boolean) {
                   Page(page: 1, perPage: 30) {
-                    media(sort: $sort, type: ANIME, status: $status) {
+                    media(sort: $sort, type: ANIME, status: $status, isAdult: $isAdult) {
                       idMal
                       title { romaji english }
                       coverImage { extraLarge }
@@ -1219,14 +1455,39 @@ async def get_library(background_tasks: BackgroundTasks):
                       averageScore
                       format
                       popularity
+                      isAdult
                     }
                   }
                 }
                 """
                 for cat in categories:
-                    resp = await client.post("https://graphql.anilist.co", json={"query": cat_query, "variables": {"sort": [cat["sort"]], "status": cat["status"]}})
+                    variables: Dict[str, Any] = {"sort": [cat["sort"]]}
+                    if cat.get("status"):
+                        variables["status"] = cat["status"]
+                    if cat.get("isAdult") is not None:
+                        variables["isAdult"] = cat["isAdult"]
+
+                    resp = await client.post("https://graphql.anilist.co", json={"query": cat_query, "variables": variables})
                     resp.raise_for_status()
                     data = resp.json().get('data', {}).get('Page', {}).get('media', [])
+
+                    # In NSFW mode, interleave adult anime into Recently Updated and New Release categories
+                    if nsfw and cat["id"] in ["recent", "new"]:
+                        try:
+                            adult_vars = {"sort": [cat["sort"]], "isAdult": True}
+                            if cat.get("status"):
+                                adult_vars["status"] = cat["status"]
+                            resp_adult = await client.post("https://graphql.anilist.co", json={"query": cat_query, "variables": adult_vars})
+                            if resp_adult.status_code == 200:
+                                adult_items = resp_adult.json().get('data', {}).get('Page', {}).get('media', [])
+                                if adult_items:
+                                    combined = []
+                                    for i in range(max(len(data), len(adult_items))):
+                                        if i < len(data): combined.append(data[i])
+                                        if i < len(adult_items) and (i % 2 == 0): combined.append(adult_items[i])
+                                    data = combined
+                        except Exception as nsfw_err:
+                            print(f"[api] Adult fetch mixin error: {nsfw_err}")
                     
                     anime_list = []
                     for item in data:
@@ -1241,6 +1502,15 @@ async def get_library(background_tasks: BackgroundTasks):
                             background_tasks.add_task(download_and_save_cover, mal_id, item.get('coverImage', {}).get('extraLarge'))
                         
                         synopsis = (item.get('description') or "").replace("<br>", "").replace("<i>", "").replace("</i>", "")
+                        
+                        # Always upsert to DB
+                        upsert_anime_to_db(item, cover_url, synopsis)
+
+                        # Filter for UI if Safe Mode (not nsfw)
+                        is_adult_media = bool(item.get('isAdult'))
+                        genres_lower = [g.lower() for g in item.get('genres', [])]
+                        if not nsfw and (is_adult_media or 'hentai' in genres_lower or 'erotica' in genres_lower):
+                            continue
                         
                         anime_list.append({
                             "mal_id": mal_id,
@@ -1257,15 +1527,12 @@ async def get_library(background_tasks: BackgroundTasks):
                             "banner_url": item.get('bannerImage'),
                             "theme_url": theme_url
                         })
-                        
-                        upsert_anime_to_db(item, cover_url, synopsis)
                     
                     if anime_list:
                         library_data.append({
                             "category": cat['name'],
                             "anime": anime_list[:18]
                         })
-                    # AniList rate limits are higher, no strict sleep needed for 4 requests, but adding a small delay just in case
                     await asyncio.sleep(0.1)
                     
             result = {
@@ -1274,22 +1541,27 @@ async def get_library(background_tasks: BackgroundTasks):
                 "categories": library_data
             }
             
-            with open(LIBRARY_CACHE_PATH, 'w') as f:
-                json.dump(result, f)
-                
-            _LIBRARY_CACHE = result
-            _LIBRARY_CACHE_TIME = time.time()
+            try:
+                with open(cache_file, 'w', encoding='utf-8') as f:
+                    json.dump(result, f)
+            except Exception as w_err:
+                print(f"[api] Cache write error: {w_err}")
+
+            _LIBRARY_CACHE[nsfw] = result
+            _LIBRARY_CACHE_TIME[nsfw] = time.time()
             return result
             
         except Exception as api_e:
             print(f"AniList API failed: {api_e}.")
-            if os.path.exists(LIBRARY_CACHE_PATH):
-                with open(LIBRARY_CACHE_PATH, 'r') as f:
-                    _LIBRARY_CACHE = json.load(f)
-                _LIBRARY_CACHE_TIME = time.time()
-                return _LIBRARY_CACHE
-            else:
-                return get_library_sqlite()
+            if os.path.exists(cache_file):
+                try:
+                    with open(cache_file, 'r', encoding='utf-8') as f:
+                        _LIBRARY_CACHE[nsfw] = json.load(f)
+                    _LIBRARY_CACHE_TIME[nsfw] = time.time()
+                    return _LIBRARY_CACHE[nsfw]
+                except Exception:
+                    pass
+            return get_library_sqlite(nsfw=nsfw)
                 
     except Exception as e:
         traceback.print_exc()
@@ -1346,8 +1618,8 @@ def get_anime_details(mal_id: int):
     raise HTTPException(status_code=404, detail="Anime not found")
 
 @app.get("/api/random")
-async def get_random_anime():
-    """O(1) instant random anime resolution via in-memory pre-cached rowids."""
+async def get_random_anime(nsfw: bool = False):
+    """O(1) instant random anime resolution via in-memory pre-cached rowids, with safe mode support."""
     if not CACHED_ROWIDS:
         init_memory_caches()
     if not CACHED_ROWIDS:
@@ -1357,7 +1629,12 @@ async def get_random_anime():
 
     def _fetch_random(row_id):
         conn = get_db_connection(ANIME_DATA_DB_PATH, row_factory=sqlite3.Row)
-        anime = conn.execute('SELECT * FROM anime WHERE rowid = ?', (row_id,)).fetchone()
+        if not nsfw:
+            anime = conn.execute("SELECT * FROM anime WHERE rowid = ? AND (genres NOT LIKE '%Hentai%' AND genres NOT LIKE '%Erotica%')", (row_id,)).fetchone()
+            if not anime:
+                anime = conn.execute("SELECT * FROM anime WHERE genres NOT LIKE '%Hentai%' AND genres NOT LIKE '%Erotica%' ORDER BY RANDOM() LIMIT 1").fetchone()
+        else:
+            anime = conn.execute('SELECT * FROM anime WHERE rowid = ?', (row_id,)).fetchone()
         conn.close()
         return dict(anime) if anime else None
 
@@ -1861,42 +2138,98 @@ async def import_user_library(file: UploadFile = File(...), overwrite: bool = Fo
 
 from fastapi import Query
 
-def _fuzzy_match_worker(query_text: str, search_choices: List[tuple], search_strings: Optional[List[str]] = None, limit: int = 100) -> List[int]:
-    if not query_text or not search_choices:
+def _fuzzy_match_worker(
+    query_text: str, 
+    search_choices: List[tuple], 
+    search_strings: Optional[List[str]] = None, 
+    limit: int = 100,
+    search_entries: Optional[List[tuple]] = None
+) -> List[int]:
+    if not query_text:
         return []
+    ql = query_text.lower().strip()
+    if not ql:
+        return []
+
+    entries = search_entries if search_entries is not None else SEARCH_ENTRIES
     strings = search_strings if search_strings is not None else [c[1] for c in search_choices]
-    results_fuzzy = process.extract(
-        query_text,
-        strings,
-        scorer=fuzz.WRatio,
-        processor=utils.default_process,
-        limit=200,
-        score_cutoff=45
-    )
+
+    exact_matches = []
+    prefix_matches = []
+    word_start_matches = []
+    substring_matches = []
+    token_all_matches = []
     
-    refined_matches = []
-    q_len = len(query_text)
-    for match_str, score, idx in results_fuzzy:
-        penalty = 0
-        m_len = len(match_str)
-        if m_len < q_len:
-            ratio = m_len / max(1, q_len)
-            if ratio < 0.8:
-                penalty = (0.8 - ratio) * 50
-        final_score = score - penalty
-        if final_score > 50:
-            refined_matches.append((final_score, search_choices[idx][0]))
-            
-    refined_matches.sort(key=lambda x: x[0], reverse=True)
+    ql_word = ' ' + ql
+    ql_tokens = [t for t in ql.split(' ') if t]
+    has_multi_token = len(ql_tokens) > 1
+
+    # Tier 1: Fast in-memory matching with score & popularity weighting (10-15ms)
+    if entries:
+        for mid, title, tl, sc, mem in entries:
+            if tl == ql:
+                exact_matches.append((mid, title, 1000.0 + sc, mem))
+            elif tl.startswith(ql):
+                prefix_matches.append((mid, title, 500.0 + sc, mem))
+            elif ql_word in tl:
+                word_start_matches.append((mid, title, 300.0 + sc, mem))
+            elif ql in tl:
+                substring_matches.append((mid, title, 150.0 + sc, mem))
+            elif has_multi_token and all(tok in tl for tok in ql_tokens):
+                token_all_matches.append((mid, title, 100.0 + sc, mem))
+    else:
+        for mid, title in search_choices:
+            tl = title.lower()
+            if tl == ql:
+                exact_matches.append((mid, title, 1000.0, 0))
+            elif tl.startswith(ql):
+                prefix_matches.append((mid, title, 500.0, 0))
+            elif ql_word in tl:
+                word_start_matches.append((mid, title, 300.0, 0))
+            elif ql in tl:
+                substring_matches.append((mid, title, 150.0, 0))
+            elif has_multi_token and all(tok in tl for tok in ql_tokens):
+                token_all_matches.append((mid, title, 100.0, 0))
+
+    exact_matches.sort(key=lambda x: (x[2], x[3]), reverse=True)
+    prefix_matches.sort(key=lambda x: (x[2], x[3]), reverse=True)
+    word_start_matches.sort(key=lambda x: (x[2], x[3]), reverse=True)
+    substring_matches.sort(key=lambda x: (x[2], x[3]), reverse=True)
+    token_all_matches.sort(key=lambda x: (x[2], x[3]), reverse=True)
+
+    combined = exact_matches + prefix_matches + word_start_matches + substring_matches + token_all_matches
     
     matched_ids = []
     seen = set()
-    for score, mal_id in refined_matches:
-        if mal_id not in seen:
-            seen.add(mal_id)
-            matched_ids.append(mal_id)
+    for mid, title, rank, mem in combined:
+        if mid not in seen:
+            seen.add(mid)
+            matched_ids.append(mid)
             if len(matched_ids) >= limit:
                 break
+
+    # Tier 2: Typo fallback - only run rapidfuzz if 0 matches were found and query length >= 3
+    if len(matched_ids) == 0 and len(ql) >= 3 and strings:
+        extract_limit = min(max(limit * 2, 20), 100)
+        results_fuzzy = process.extract(
+            ql,
+            strings,
+            scorer=fuzz.WRatio,
+            processor=utils.default_process,
+            limit=extract_limit,
+            score_cutoff=55
+        )
+        fuzzy_matches = []
+        for match_str, score, idx in results_fuzzy:
+            fuzzy_matches.append((score, search_choices[idx][0]))
+        fuzzy_matches.sort(key=lambda x: x[0], reverse=True)
+        for score, mid in fuzzy_matches:
+            if mid not in seen:
+                seen.add(mid)
+                matched_ids.append(mid)
+                if len(matched_ids) >= limit:
+                    break
+
     return matched_ids
 
 @app.get("/api/search")
@@ -1908,6 +2241,7 @@ async def search_anime(
     status: Optional[str] = None,
     format: Optional[str] = None,
     sort: Optional[str] = "trending",
+    nsfw: bool = False,
     page: int = 1,
     limit: int = 30
 ):
@@ -1915,12 +2249,17 @@ async def search_anime(
         query = "SELECT * FROM anime WHERE 1=1"
         params = []
         fuzzy_order = None
+
+        if not nsfw:
+            query += " AND (genres NOT LIKE '%Hentai%' AND genres NOT LIKE '%Erotica%')"
         
         if q:
             with _memory_cache_lock:
-                choices_snapshot = list(SEARCH_CHOICES)
-                strings_snapshot = list(SEARCH_STRINGS)
-            matched_ids = await run_in_threadpool(_fuzzy_match_worker, q, choices_snapshot, strings_snapshot, 100)
+                choices_ref = SEARCH_CHOICES
+                strings_ref = SEARCH_STRINGS
+                entries_ref = SEARCH_ENTRIES
+            match_limit = min(max(limit * 2, 10), 100)
+            matched_ids = await run_in_threadpool(_fuzzy_match_worker, q, choices_ref, strings_ref, match_limit, entries_ref)
             if matched_ids:
                 placeholders = ",".join("?" for _ in matched_ids)
                 query += f" AND mal_id IN ({placeholders})"
@@ -1930,42 +2269,42 @@ async def search_anime(
             else:
                 query += " AND 1=0"
                 
-            if genres:
-                for genre in genres.split(","):
-                    query += " AND genres LIKE ?"
-                    params.append(f"%{genre.strip()}%")
-                    
-            if season:
-                query += " AND season = ?"
-                params.append(season)
+        if genres:
+            for genre in genres.split(","):
+                query += " AND genres LIKE ?"
+                params.append(f"%{genre.strip()}%")
                 
-            if year:
-                query += " AND year = ?"
-                params.append(year)
+        if season:
+            query += " AND season = ?"
+            params.append(season)
+            
+        if year:
+            query += " AND year = ?"
+            params.append(year)
+            
+        if status:
+            query += " AND status LIKE ?"
+            params.append(f"%{status}%")
+            
+        if format:
+            if format.upper() == 'TV':
+                query += " AND (episodes > 1 OR episodes IS NULL)"
+            elif format.upper() == 'MOVIE' or format.upper() == 'OVA':
+                query += " AND episodes = 1"
                 
-            if status:
-                query += " AND status LIKE ?"
-                params.append(f"%{status}%")
-                
-            if format:
-                if format.upper() == 'TV':
-                    query += " AND (episodes > 1 OR episodes IS NULL)"
-                elif format.upper() == 'MOVIE' or format.upper() == 'OVA':
-                    query += " AND episodes = 1"
-                    
-            if q and fuzzy_order:
-                query += f" ORDER BY {fuzzy_order} ASC"
-            elif sort == "popularity":
-                query += " ORDER BY members DESC"
-            elif sort == "score":
-                query += " ORDER BY score DESC"
-            elif sort == "title":
-                query += " ORDER BY title_english ASC"
-            elif sort == "date":
-                query += " ORDER BY year DESC"
-            else: # trending
-                query += " ORDER BY members DESC, year DESC"
-                
+        if q and fuzzy_order:
+            query += f" ORDER BY {fuzzy_order} ASC"
+        elif sort == "popularity":
+            query += " ORDER BY members DESC"
+        elif sort == "score":
+            query += " ORDER BY score DESC"
+        elif sort == "title":
+            query += " ORDER BY title_english ASC"
+        elif sort == "date":
+            query += " ORDER BY year DESC"
+        else: # trending
+            query += " ORDER BY members DESC, year DESC"
+            
         offset = (page - 1) * limit
         query += f" LIMIT {limit} OFFSET {offset}"
         
@@ -2000,12 +2339,13 @@ async def search_anime(
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
-def _compute_single_rec_sync(mal_id: int):
+def _compute_single_rec_sync(mal_id: int, nsfw: bool = False):
     liked = _resolve_by_ids([mal_id])
     if not liked:
         return None
     try:
-        return core_recommend(liked_anime=liked, top_n=12)
+        genres_exclude = None if nsfw else ["Hentai", "Erotica"]
+        return core_recommend(liked_anime=liked, top_n=12, genres_exclude=genres_exclude)
     except ValueError as ve:
         print(f"[api] Recommendation fallback: {ve}")
         return []
@@ -2014,9 +2354,9 @@ def _compute_single_rec_sync(mal_id: int):
         return []
 
 @app.get("/api/recommendations/{mal_id}")
-async def get_recommendations(mal_id: int):
+async def get_recommendations(mal_id: int, nsfw: bool = False):
     try:
-        recs = await run_in_threadpool(_compute_single_rec_sync, mal_id)
+        recs = await run_in_threadpool(_compute_single_rec_sync, mal_id, nsfw)
         if recs is None:
             return {"status": "error", "message": "Anime not found or missing from database."}
             
@@ -2058,8 +2398,196 @@ PLAYBACK_SESSION = {
     "message": ""
 }
 
+def resolve_windows_bash() -> str:
+    """Finds bundled portable bash, Git for Windows bash.exe, or returns ''."""
+    candidates = [
+        get_resource_path(os.path.join("bin", "sh", "bash.exe")),
+        os.path.join(BIN_DIR, "sh", "bash.exe"),
+        os.path.join(BASE_DIR, "bin", "sh", "bash.exe"),
+        r"C:\Program Files\Git\bin\bash.exe",
+        r"C:\Program Files\Git\usr\bin\bash.exe",
+        r"C:\Program Files (x86)\Git\bin\bash.exe",
+        r"C:\Program Files (x86)\Git\usr\bin\bash.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Git\bin\bash.exe"),
+        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Git\usr\bin\bash.exe"),
+    ]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    found = shutil.which("bash")
+    if found and "system32" not in found.lower() and "syswow64" not in found.lower():
+        return found
+    return ""
+
+def resolve_windows_git_usr_bin() -> Optional[str]:
+    """Finds bundled portable sh directory or Git for Windows usr\\bin directory containing GNU sed, grep, awk, curl."""
+    candidates = [
+        get_resource_path(os.path.join("bin", "sh")),
+        os.path.join(BIN_DIR, "sh"),
+        os.path.join(BASE_DIR, "bin", "sh"),
+        r"C:\Program Files\Git\usr\bin",
+        r"C:\Program Files (x86)\Git\usr\bin",
+        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Git\usr\bin"),
+    ]
+    for c in candidates:
+        if c and os.path.isdir(c):
+            return c
+    bash_path = resolve_windows_bash()
+    if bash_path:
+        git_root = os.path.dirname(os.path.dirname(bash_path))
+        usr_bin = os.path.join(git_root, "usr", "bin")
+        if os.path.isdir(usr_bin):
+            return usr_bin
+    return None
+
+def _scrobble_episode(target_mal_id: int, target_episode: int, percent: float):
+    """Idempotently records episode progress >=85% into user_library.db."""
+    anime_db = recommender._load_anime_db()
+    info = anime_db.get(target_mal_id, {})
+    total_eps = info.get("episodes") or 0
+    clamped_ep = min(target_episode, total_eps) if total_eps > 0 else target_episode
+    now_iso = time.strftime("%Y-%m-%d %H:%M:%S")
+
+    with get_db_connection(USER_LIBRARY_DB_PATH) as uconn:
+        cur = uconn.execute("""
+            SELECT episodes_watched, status, started_at, completed_at
+            FROM user_library WHERE mal_id = ?
+        """, (target_mal_id,)).fetchone()
+        if cur:
+            curr_eps, curr_status, started_at, completed_at = cur
+            new_eps = max(curr_eps, clamped_ep)
+            new_status = curr_status
+            new_started = started_at or now_iso
+            new_completed = completed_at
+
+            if total_eps > 0 and new_eps >= total_eps:
+                new_eps = total_eps
+                new_status = "Completed"
+                if not new_completed:
+                    new_completed = now_iso
+            elif curr_status == "Plan to Watch":
+                new_status = "Watching"
+
+            uconn.execute("""
+                UPDATE user_library
+                SET episodes_watched = ?, status = ?, started_at = ?, completed_at = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE mal_id = ?
+            """, (new_eps, new_status, new_started, new_completed, target_mal_id))
+        else:
+            is_completed = total_eps > 0 and clamped_ep >= total_eps
+            new_status = "Completed" if is_completed else "Watching"
+            started_at = now_iso
+            completed_at = now_iso if is_completed else None
+            uconn.execute("""
+                INSERT INTO user_library (mal_id, status, episodes_watched, score, started_at, completed_at)
+                VALUES (?, ?, ?, 0, ?, ?)
+            """, (target_mal_id, new_status, clamped_ep, started_at, completed_at))
+        uconn.commit()
+    print(f"[mpv_progress_listener] Scrobbled ep {target_episode} for mal_id={target_mal_id} (progress={percent:.1f}%)")
+
+class WindowsNamedPipeClient:
+    """Threadpool client for MPV Named Pipe IPC (\\\\.\\pipe\\kyorenzu-mpv) on Windows."""
+    def __init__(self, pipe_path: str):
+        self.pipe_path = pipe_path
+        self.pipe = None
+
+    def connect(self) -> bool:
+        if self.pipe:
+            try:
+                self.pipe.close()
+            except Exception:
+                pass
+            self.pipe = None
+        try:
+            self.pipe = open(self.pipe_path, "r+b", buffering=0)
+            return True
+        except Exception:
+            self.pipe = None
+            return False
+
+    def query_percent(self) -> Optional[float]:
+        if not self.pipe and not self.connect():
+            return None
+        try:
+            self.pipe.write(b'{"command": ["get_property", "percent-pos"]}\n')
+            self.pipe.flush()
+            line = self.pipe.readline()
+            if not line:
+                return None
+            resp = json.loads(line.decode("utf-8", errors="replace"))
+            val = resp.get("data")
+            if isinstance(val, (int, float)):
+                return float(val)
+            return -1.0
+        except Exception:
+            try:
+                if self.connect():
+                    self.pipe.write(b'{"command": ["get_property", "percent-pos"]}\n')
+                    self.pipe.flush()
+                    line = self.pipe.readline()
+                    if line:
+                        resp = json.loads(line.decode("utf-8", errors="replace"))
+                        val = resp.get("data")
+                        if isinstance(val, (int, float)):
+                            return float(val)
+                        return -1.0
+            except Exception:
+                pass
+            return None
+
+    def close(self):
+        if self.pipe:
+            try:
+                self.pipe.close()
+            except Exception:
+                pass
+            self.pipe = None
+
 async def mpv_progress_listener(sock_path: str, target_mal_id: Optional[int], target_episode: int):
     has_scrobbled = False
+
+    if IS_WINDOWS:
+        client = WindowsNamedPipeClient(sock_path)
+        connected = False
+        for _ in range(60):
+            connected = await run_in_threadpool(client.connect)
+            if connected:
+                break
+            await asyncio.sleep(0.5)
+
+        if not connected:
+            print("[mpv_progress_listener] Could not connect to MPV Named Pipe")
+            return
+
+        PLAYBACK_SESSION["status"] = "playing"
+        print(f"[mpv_progress_listener] Connected to MPV Named Pipe at {sock_path}")
+        consecutive_failures = 0
+        try:
+            while True:
+                pct = await run_in_threadpool(client.query_percent)
+                if pct is None:
+                    consecutive_failures += 1
+                    if consecutive_failures >= 3:
+                        break
+                else:
+                    consecutive_failures = 0
+                    if pct >= 0:
+                        PLAYBACK_SESSION["percent"] = pct
+                        if pct >= 85.0 and not has_scrobbled and target_mal_id:
+                            has_scrobbled = True
+                            _scrobble_episode(target_mal_id, target_episode, pct)
+                await asyncio.sleep(2.0)
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            print(f"[mpv_progress_listener] Named pipe error: {e}")
+        finally:
+            await run_in_threadpool(client.close)
+            PLAYBACK_SESSION["status"] = "idle"
+            PLAYBACK_SESSION["percent"] = 0.0
+        return
+
+    # Linux Unix domain socket path
     reader = None
     writer = None
     for _ in range(60):
@@ -2093,48 +2621,7 @@ async def mpv_progress_listener(sock_path: str, target_mal_id: Optional[int], ta
                     PLAYBACK_SESSION["percent"] = float(percent)
                     if percent >= 85.0 and not has_scrobbled and target_mal_id:
                         has_scrobbled = True
-                        anime_db = recommender._load_anime_db()
-                        info = anime_db.get(target_mal_id, {})
-                        total_eps = info.get("episodes") or 0
-                        clamped_ep = min(target_episode, total_eps) if total_eps > 0 else target_episode
-                        now_iso = time.strftime("%Y-%m-%d %H:%M:%S")
-
-                        with get_db_connection(USER_LIBRARY_DB_PATH) as uconn:
-                            cur = uconn.execute("""
-                                SELECT episodes_watched, status, started_at, completed_at
-                                FROM user_library WHERE mal_id = ?
-                            """, (target_mal_id,)).fetchone()
-                            if cur:
-                                curr_eps, curr_status, started_at, completed_at = cur
-                                new_eps = max(curr_eps, clamped_ep)
-                                new_status = curr_status
-                                new_started = started_at or now_iso
-                                new_completed = completed_at
-
-                                if total_eps > 0 and new_eps >= total_eps:
-                                    new_eps = total_eps
-                                    new_status = "Completed"
-                                    if not new_completed:
-                                        new_completed = now_iso
-                                elif curr_status == "Plan to Watch":
-                                    new_status = "Watching"
-
-                                uconn.execute("""
-                                    UPDATE user_library
-                                    SET episodes_watched = ?, status = ?, started_at = ?, completed_at = ?, updated_at = CURRENT_TIMESTAMP
-                                    WHERE mal_id = ?
-                                """, (new_eps, new_status, new_started, new_completed, target_mal_id))
-                            else:
-                                is_completed = total_eps > 0 and clamped_ep >= total_eps
-                                new_status = "Completed" if is_completed else "Watching"
-                                started_at = now_iso
-                                completed_at = now_iso if is_completed else None
-                                uconn.execute("""
-                                    INSERT INTO user_library (mal_id, status, episodes_watched, score, started_at, completed_at)
-                                    VALUES (?, ?, ?, 0, ?, ?)
-                                """, (target_mal_id, new_status, clamped_ep, started_at, completed_at))
-                            uconn.commit()
-                        print(f"[mpv_progress_listener] Scrobbled ep {target_episode} for mal_id={target_mal_id} (progress={percent:.1f}%)")
+                        _scrobble_episode(target_mal_id, target_episode, float(percent))
             except Exception:
                 pass
             await asyncio.sleep(2.0)
@@ -2192,6 +2679,8 @@ def clean_ani_cli_error(raw_err: str) -> str:
         return "Network connection error while connecting to streaming provider."
     if "no player found" in lower:
         return "MPV player executable was not found on your system."
+    if "wsl" in lower or "windows subsystem for linux" in lower or "inux must be updated" in lower:
+        return "Playback requires Git for Windows or bundled POSIX runtime. Please install Git for Windows (https://git-scm.com/download/win) or use the portable KyoRenzu release."
     if cleaned:
         cleaned = re.sub(r'\s+', ' ', cleaned).strip()
         if len(cleaned) > 160:
@@ -2251,20 +2740,42 @@ async def play_episode(
                 pass
 
         ani_cli_path = ANI_CLI_BIN_PATH if os.path.exists(ANI_CLI_BIN_PATH) else get_resource_path(os.path.join("ani-cli-master", "ani-cli"))
-        if os.path.exists(ani_cli_path) and not os.access(ani_cli_path, os.X_OK):
+        if not IS_WINDOWS and os.path.exists(ani_cli_path) and not os.access(ani_cli_path, os.X_OK):
             try:
                 os.chmod(ani_cli_path, 0o755)
             except Exception:
                 pass
 
         env = os.environ.copy()
-        env["PATH"] = f"{BIN_DIR}:{os.path.expanduser('~')}/.local/bin:" + env.get("PATH", "")
+        if IS_WINDOWS:
+            usr_bin = resolve_windows_git_usr_bin()
+            path_prefixes = [BIN_DIR]
+            bundled_bin = get_resource_path("bin")
+            if os.path.isdir(bundled_bin) and bundled_bin not in path_prefixes:
+                path_prefixes.insert(0, bundled_bin)
+            local_bin = os.path.join(BASE_DIR, "bin")
+            if os.path.isdir(local_bin) and local_bin not in path_prefixes:
+                path_prefixes.insert(0, local_bin)
+            if usr_bin:
+                path_prefixes.append(usr_bin)
+            bash_bin = resolve_windows_bash()
+            if bash_bin and os.path.isfile(bash_bin):
+                path_prefixes.append(os.path.dirname(bash_bin))
+            env["PATH"] = ";".join(path_prefixes) + ";" + env.get("PATH", "")
+            env["ANI_CLI_PLAYER"] = "mpv.exe"
+        else:
+            env["PATH"] = f"{BIN_DIR}:{os.path.expanduser('~')}/.local/bin:" + env.get("PATH", "")
+
         if getattr(sys, 'frozen', False):
-            env["ANI_CLI_MENU"] = sys.executable
+            exec_path = sys.executable.replace("\\", "/") if IS_WINDOWS else sys.executable
+            env["ANI_CLI_MENU"] = exec_path
             env["ANI_CLI_MENU_FLAGS"] = "--auto-select"
         else:
             auto_selector_path = get_resource_path("auto_selector.py")
-            env["ANI_CLI_MENU"] = sys.executable
+            if IS_WINDOWS and auto_selector_path:
+                auto_selector_path = auto_selector_path.replace("\\", "/")
+            exec_path = sys.executable.replace("\\", "/") if IS_WINDOWS else sys.executable
+            env["ANI_CLI_MENU"] = exec_path
             env["ANI_CLI_MENU_FLAGS"] = auto_selector_path if os.path.exists(auto_selector_path) else "--auto-select"
         env["TARGET_ANIME_TITLE"] = title
         env["ANI_CLI_PLAYER_FLAGS"] = f"--input-ipc-server={MPV_SOCKET_PATH}"
@@ -2273,10 +2784,16 @@ async def play_episode(
             # 1. Teardown any existing active ani-cli/mpv process group
             if PLAYBACK_SESSION["pgid"] is not None:
                 old_pgid = PLAYBACK_SESSION["pgid"]
-                try:
-                    os.killpg(old_pgid, signal.SIGTERM)
-                except (ProcessLookupError, OSError):
-                    pass
+                if IS_WINDOWS:
+                    try:
+                        subprocess.run(["taskkill", "/F", "/T", "/PID", str(old_pgid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        os.killpg(old_pgid, signal.SIGTERM)
+                    except (ProcessLookupError, OSError):
+                        pass
                 unregister_subprocess_pgid(old_pgid)
                 PLAYBACK_SESSION["pgid"] = None
 
@@ -2284,14 +2801,24 @@ async def play_episode(
                 PLAYBACK_SESSION["task"].cancel()
                 PLAYBACK_SESSION["task"] = None
 
-            # 2. Safely unlink /tmp/kyorenzu-mpv.sock if a stale socket exists
-            if os.path.exists(MPV_SOCKET_PATH):
+            # 2. Safely unlink MPV_SOCKET_PATH if a stale socket exists (Linux only; Windows pipe closes on exit)
+            if not IS_WINDOWS and os.path.exists(MPV_SOCKET_PATH):
                 try:
                     os.unlink(MPV_SOCKET_PATH)
                 except OSError:
                     pass
 
-            cmd = [ani_cli_path, title, "-q", quality, "-e", str(episode), "--exit-after-play"]
+            if IS_WINDOWS:
+                bash_path = resolve_windows_bash()
+                if not bash_path:
+                    raise HTTPException(
+                        status_code=500,
+                        detail="POSIX shell runtime (bash.exe) was not found. Please install Git for Windows (https://git-scm.com/download/win) or run with the portable KyoRenzu release."
+                    )
+                ani_cli_posix = ani_cli_path.replace("\\", "/")
+                cmd = [bash_path, ani_cli_posix, title, "-q", quality, "-e", str(episode), "--exit-after-play"]
+            else:
+                cmd = [ani_cli_path, title, "-q", quality, "-e", str(episode), "--exit-after-play"]
             if use_dub:
                 cmd.append("--dub")
 
@@ -2305,16 +2832,26 @@ async def play_episode(
                 f"Searching provider for {title} Ep {episode} (Sub)..."
             )
 
-            # Run process asynchronously with start_new_session=True for process group isolation
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                env=env,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-                start_new_session=True
-            )
+            # Run process asynchronously: on Windows use CREATE_NEW_PROCESS_GROUP, on Linux use start_new_session=True
+            if IS_WINDOWS:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    env=env,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
+                )
+                pgid = proc.pid
+            else:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    env=env,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    start_new_session=True
+                )
+                pgid = os.getpgid(proc.pid)
 
-            pgid = os.getpgid(proc.pid)
             register_subprocess_pgid(pgid)
             PLAYBACK_SESSION["pgid"] = pgid
 

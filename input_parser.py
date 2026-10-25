@@ -256,7 +256,7 @@ def _resolve_dataframe(df: Any) -> list[AnimeEntry]:
             break
 
     if score_col:
-        print(f"  [input_parser] Found score column: '{score_col}' — weighting embeddings.")
+        print(f"  [input_parser] Found score column: '{score_col}' -- weighting embeddings.")
 
     titles = df[title_col].dropna().astype(str).str.strip().tolist()
     # Build (title, weight) pairs
@@ -352,7 +352,7 @@ def _resolve_titles_weighted(title_weight_pairs: list[tuple[str, float]]) -> lis
 
         display_title = match.title_english or match.title
         weight_tag = f", weight={weight:.1f}" if weight != 1.0 else ""
-        print(f"  [input_parser] '{query}' → '{display_title}' (mal_id={match.mal_id}, score={score:.0f}{weight_tag})")
+        print(f"  [input_parser] '{query}' -> '{display_title}' (mal_id={match.mal_id}, score={score:.0f}{weight_tag})")
         results.append(match._replace(weight=weight))
 
     return results

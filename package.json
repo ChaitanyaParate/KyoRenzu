@@ -7,7 +7,8 @@
     "start": "electron .",
     "build:react": "cd web && npm run build",
     "build:python": "./.build_venv/bin/pyinstaller api.spec --distpath dist/api",
-    "build:electron": "electron-builder --linux",
+    "build:electron": "electron-builder --linux AppImage",
+    "build:electron:win": "electron-builder --win portable",
     "build": "npm run build:react && npm run build:python && npm run build:electron"
   },
   "build": {
@@ -27,14 +28,26 @@
       "target": ["AppImage"],
       "icon": "logo.png"
     },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}.${ext}"
+    },
     "extraResources": [
       {
-        "from": "dist/api/api",
-        "to": "api/api"
+        "from": "dist/api",
+        "to": "api"
       },
       {
-        "from": "user_library.db",
-        "to": "user_library.db"
+        "from": "bin",
+        "to": "bin"
       },
       {
         "from": "embedding_index.json",

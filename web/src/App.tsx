@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Sparkles, Music, BookOpen, Star, Search, Image as ImageIcon, Home, Library, Bell, Menu, Play, Info, X, Type, Hash, CalendarRange, Tv, MonitorPlay, ArrowDownWideNarrow, Filter, FilterX, Building2, Globe, Download, Upload, Shuffle, Users, User, Compass, AlertCircle, LayoutGrid, List, BarChart2, RefreshCw, CheckSquare, Square, Trash2, Check, Palette, Sliders, Dices, Target, Plus, Tags } from 'lucide-react'
+import { Sparkles, Music, BookOpen, Star, Search, Image as ImageIcon, Home, Library, Bell, Menu, Play, Info, X, Type, Hash, CalendarRange, Tv, MonitorPlay, ArrowDownWideNarrow, Filter, FilterX, Building2, Globe, Download, Upload, Shuffle, Users, User, Compass, AlertCircle, LayoutGrid, List, BarChart2, RefreshCw, CheckSquare, Square, Trash2, Check, Palette, Sliders, Dices, Target, Plus, Tags, ShieldCheck, ShieldAlert } from 'lucide-react'
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import './index.css'
 
@@ -430,6 +430,46 @@ function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
+  // Safe Mode / NSFW State (Safe Mode ON by default, preserving Ecchi/Comedy while filtering Hentai/Erotica)
+  const [safeMode, setSafeMode] = useState<boolean>(() => {
+    try {
+      const s = localStorage.getItem('kyorenzu_safe_mode');
+      return s !== null ? s === 'true' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleSafeMode = async () => {
+    const nextMode = !safeMode;
+    setSafeMode(nextMode);
+    try {
+      localStorage.setItem('kyorenzu_safe_mode', String(nextMode));
+    } catch (e) {
+      console.error("Failed to persist safe mode preference:", e);
+    }
+    setToastMessage(nextMode ? "Safe Mode: ON (18+ Adult content hidden; Ecchi allowed)" : "Safe Mode: OFF (18+ Adult content visible)");
+    setTimeout(() => setToastMessage(null), 3200);
+
+    // Explicitly refresh the Home page and library immediately
+    setLibraryLoading(true);
+    setCurrentHeroIndex(0);
+    try {
+      const response = await fetch(`${API_BASE}/api/library?nsfw=${!nextMode}`);
+      if (response.ok) {
+        const data = await response.json();
+        if (data.status === 'success') {
+          setHeroAnimes(data.heroAnimes || []);
+          setCategories(data.categories || []);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to refresh library on Safe Mode toggle:", err);
+    } finally {
+      setLibraryLoading(false);
+    }
+  };
+
   // User Library State
   const [userLibrary, setUserLibrary] = useState<any[]>([])
   const [userLibraryLoading, setUserLibraryLoading] = useState(false)
@@ -600,19 +640,14 @@ function App() {
   const [searchPage, setSearchPage] = useState(1)
   const [hasMoreSearch, setHasMoreSearch] = useState(true)
 
-  // Debounced Search Effect
-  useEffect(() => {
-    if (activeTab === 'search') {
-      const delayFn = setTimeout(() => {
-        executeSearch(1, true)
-      }, 500)
-      return () => clearTimeout(delayFn)
-    }
-  }, [activeTab, searchQuery, searchGenres, searchSeason, searchYear, searchFormat, searchStatus, searchSort])
+  const searchAbortRef = useRef<AbortController | null>(null)
+  const searchDebounceRef = useRef<any>(null)
+  const lastExecutedKeyRef = useRef<string>('')
 
-  const executeSearch = async (page: number, reset: boolean = false) => {
-    if (searchQuery && searchQuery.startsWith('diag:')) {
-      const token = searchQuery.slice(5).trim();
+  const executeSearch = async (page: number, reset: boolean = false, queryOverride?: string) => {
+    const activeQuery = queryOverride !== undefined ? queryOverride : searchQuery
+    if (activeQuery && activeQuery.startsWith('diag:')) {
+      const token = activeQuery.slice(5).trim();
       try {
         const res = await fetch(`${API_BASE}/api/system/status?diag_token=${encodeURIComponent(token)}`);
         const data = await res.json();
@@ -627,22 +662,37 @@ function App() {
       setSearchLoading(false);
       return;
     }
+
+    // Cancel any previous search in-flight to prevent race conditions & out-of-order responses
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort()
+    }
+    const controller = new AbortController()
+    searchAbortRef.current = controller
+
+    // Track search execution key to avoid redundant debounced re-fetch when triggered immediately via Enter key
+    const currentKey = `search:${activeQuery}:${searchGenres.join(',')}:${searchSeason}:${searchYear}:${searchFormat}:${searchStatus}:${searchSort}:${safeMode}:${page}`
+    lastExecutedKeyRef.current = currentKey
+
     setSearchLoading(true)
     try {
       const params = new URLSearchParams()
-      if (searchQuery) params.append('q', searchQuery)
+      if (activeQuery) params.append('q', activeQuery)
       if (searchGenres.length > 0) params.append('genres', searchGenres.join(','))
       if (searchSeason) params.append('season', searchSeason)
       if (searchYear) params.append('year', searchYear)
       if (searchFormat) params.append('format', searchFormat)
       if (searchStatus) params.append('status', searchStatus)
       if (searchSort) params.append('sort', searchSort)
+      params.append('nsfw', (!safeMode).toString())
       params.append('page', page.toString())
       params.append('limit', '30')
 
-      const res = await fetch(`${API_BASE}/api/search?${params.toString()}`)
+      const res = await fetch(`${API_BASE}/api/search?${params.toString()}`, {
+        signal: controller.signal
+      })
       const data = await res.json()
-      if (data.status === 'success') {
+      if (!controller.signal.aborted && data.status === 'success') {
         if (reset) {
           setSearchResults(data.results)
         } else {
@@ -651,12 +701,37 @@ function App() {
         setHasMoreSearch(data.results.length === 30)
         setSearchPage(page)
       }
-    } catch (err) {
-      console.error("Search failed:", err)
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        console.error("Search failed:", err)
+      }
     } finally {
-      setSearchLoading(false)
+      if (!controller.signal.aborted) {
+        setSearchLoading(false)
+      }
     }
   }
+
+  // Debounced Search Effect with redundant-call guard
+  useEffect(() => {
+    if (activeTab === 'search') {
+      const currentKey = `search:${searchQuery}:${searchGenres.join(',')}:${searchSeason}:${searchYear}:${searchFormat}:${searchStatus}:${searchSort}:${safeMode}:1`
+      if (lastExecutedKeyRef.current === currentKey) {
+        return
+      }
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current)
+      }
+      searchDebounceRef.current = setTimeout(() => {
+        executeSearch(1, true)
+      }, 400)
+      return () => {
+        if (searchDebounceRef.current) {
+          clearTimeout(searchDebounceRef.current)
+        }
+      }
+    }
+  }, [activeTab, searchQuery, searchGenres, searchSeason, searchYear, searchFormat, searchStatus, searchSort, safeMode])
 
   const removeSearchFilter = (type: string, value: string = '') => {
     if (type === 'genre') {
@@ -712,25 +787,51 @@ function App() {
   const [error, setError] = useState<string | null>(null)
   const [systemStatus, setSystemStatus] = useState<{state: string, progress: number, message: string} | null>(null);
 
-  // Debounced search suggestions for seed input
+  const seedInputContainerRef = useRef<HTMLDivElement>(null)
+
+  // Debounced search suggestions for seed input with request cancellation and stale response prevention
   useEffect(() => {
-    if (!newAnchorInput || newAnchorInput.trim().length < 2) {
+    const trimmed = newAnchorInput.trim()
+    if (!trimmed || trimmed.length < 2) {
       setSeedSuggestions([])
       setShowSeedSuggestions(false)
       return
     }
+
+    const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(newAnchorInput.trim())}&limit=5`)
+        const res = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(trimmed)}&limit=5&nsfw=${!safeMode}`, {
+          signal: controller.signal
+        })
         const data = await res.json()
-        if (data.status === 'success' && data.results) {
+        if (!controller.signal.aborted && data.status === 'success' && data.results) {
           setSeedSuggestions(data.results.slice(0, 5))
           setShowSeedSuggestions(true)
         }
-      } catch (err) {}
-    }, 200)
-    return () => clearTimeout(timer)
+      } catch (err: any) {
+        if (err.name !== 'AbortError') {
+          // Ignore network errors or aborted fetches
+        }
+      }
+    }, 250)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
   }, [newAnchorInput])
+
+  // Dismiss seed suggestions dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (seedInputContainerRef.current && !seedInputContainerRef.current.contains(e.target as Node)) {
+        setShowSeedSuggestions(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
   
   useEffect(() => {
     let mounted = true;
@@ -751,8 +852,8 @@ function App() {
           return
         }
 
-        // If ready, fetch library normally
-        const response = await fetch(`${API_BASE}/api/library`)
+        // If ready, fetch library with current Safe Mode setting
+        const response = await fetch(`${API_BASE}/api/library?nsfw=${!safeMode}`)
         if (!response.ok) throw new Error("Library fetch failed");
         
         const data = await response.json()
@@ -775,7 +876,7 @@ function App() {
       mounted = false;
       clearTimeout(retryTimeout);
     }
-  }, [])
+  }, [safeMode])
 
   // Auto-rotate hero banner
   useEffect(() => {
@@ -843,7 +944,7 @@ function App() {
 
       console.log("Fetching recommendations for mal_id:", selectedAnime.mal_id);
       setModalRecommendations([]) // clear previous
-      fetch(`${API_BASE}/api/recommendations/${selectedAnime.mal_id}`)
+      fetch(`${API_BASE}/api/recommendations/${selectedAnime.mal_id}?nsfw=${!safeMode}`)
         .then(res => {
           console.log("Response status:", res.status);
           return res.json();
@@ -856,7 +957,7 @@ function App() {
         })
         .catch(err => console.error("Failed to fetch modal recommendations:", err))
     }
-  }, [selectedAnime])
+  }, [selectedAnime, safeMode])
   
   const addSeedChip = (title: string, isNegative: boolean = false) => {
     if (!title.trim()) return;
@@ -865,6 +966,7 @@ function App() {
       return [...prev, { title: title.trim(), isNegative }];
     });
     setNewAnchorInput('');
+    setSeedSuggestions([]);
     setShowSeedSuggestions(false);
   };
 
@@ -1174,6 +1276,7 @@ function App() {
           formats: activeFormats,
           genres_include: activeIncGenres,
           genres_exclude: activeExcGenres,
+          nsfw: !safeMode,
           top_n: activeCount,
           use_library: activeUseLibrary,
           visual_weight: activeVisualW,
@@ -1214,7 +1317,7 @@ function App() {
   const handleRandomAnime = async () => {
     setToastMessage("Finding a random anime...");
     try {
-      const response = await fetch(`${API_BASE}/api/random`);
+      const response = await fetch(`${API_BASE}/api/random?nsfw=${!safeMode}`);
       const data = await response.json();
       if (response.ok) {
         setSelectedAnime(data);
@@ -2064,33 +2167,124 @@ function App() {
 
   if (systemStatus && systemStatus.state !== 'ready') {
     return (
-      <div className="app-container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', background: 'var(--bg-dark)', padding: '2rem', textAlign: 'center' }}>
-        <h1 style={{ fontSize: '3rem', marginBottom: '1rem', color: 'var(--text-light)' }}>KyoRenzu Initial Setup</h1>
-        <p style={{ fontSize: '1.2rem', color: 'var(--text-muted)', maxWidth: '600px', marginBottom: '2rem' }}>
-          Welcome! Before you can use KyoRenzu's AI Discovery engine, we need to download the core dataset (anime database, cover images, and ML embeddings).
-        </p>
-        
-        {systemStatus.state === 'missing' && (
-          <button 
-            className="action-btn" 
-            style={{ fontSize: '1.2rem', padding: '1rem 2rem' }}
-            onClick={() => fetch(`${API_BASE}/api/system/download`, {method: 'POST'})}
-          >
-            Download Dataset (2.6GB)
-          </button>
-        )}
-        
-        {(systemStatus.state === 'downloading' || systemStatus.state === 'error') && (
-          <div style={{ width: '100%', maxWidth: '600px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', color: 'var(--text-light)' }}>
-              <span>{systemStatus.message}</span>
-              <span>{systemStatus.progress}%</span>
-            </div>
-            <div style={{ width: '100%', height: '8px', background: 'var(--bg-card)', borderRadius: '4px', overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${systemStatus.progress}%`, background: systemStatus.state === 'error' ? '#ef4444' : 'var(--accent-primary)', transition: 'width 0.3s ease' }} />
-            </div>
+      <div className="app-container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', background: 'var(--bg-dark)', padding: '2rem', textAlign: 'center' }}>
+        <div style={{
+          background: 'rgba(15, 23, 42, 0.75)',
+          backdropFilter: 'blur(20px)',
+          border: '1px solid rgba(255, 255, 255, 0.1)',
+          borderRadius: '24px',
+          padding: '3rem 2.5rem',
+          maxWidth: '680px',
+          width: '100%',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 40px rgba(0, 163, 255, 0.15)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center'
+        }}>
+          <div style={{
+            width: '64px',
+            height: '64px',
+            borderRadius: '50%',
+            background: 'var(--accent-ai-gradient)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: '1.5rem',
+            boxShadow: '0 0 24px rgba(0, 163, 255, 0.4)'
+          }}>
+            <Sparkles size={32} color="#ffffff" />
           </div>
-        )}
+
+          <h1 style={{ fontSize: '2.4rem', fontWeight: 700, marginBottom: '0.8rem', color: 'var(--text-light)', letterSpacing: '-0.02em' }}>
+            KyōRenzu Setup
+          </h1>
+          <p style={{ fontSize: '1.05rem', color: 'var(--text-muted)', lineHeight: '1.6', marginBottom: '2rem', maxWidth: '540px' }}>
+            To power offline multi-modal AI recommendations and full catalog search, KyōRenzu needs to download the core offline dataset (~2.6 GB: database, 30,000+ covers, and neural embeddings).
+          </p>
+
+          {systemStatus.state === 'missing' && (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', width: '100%' }}>
+              <button 
+                className="action-btn" 
+                style={{
+                  fontSize: '1.15rem',
+                  padding: '1rem 2.5rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  borderRadius: '12px',
+                  background: 'var(--accent-ai-gradient)',
+                  boxShadow: '0 4px 20px rgba(0, 163, 255, 0.35)',
+                  cursor: 'pointer',
+                  fontWeight: 600
+                }}
+                onClick={() => fetch(`${API_BASE}/api/system/download`, {method: 'POST'})}
+              >
+                <Download size={22} />
+                Download Dataset (2.6 GB)
+              </button>
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                Downloaded directly from Google Drive into your local AppData folder.
+              </span>
+            </div>
+          )}
+
+          {(systemStatus.state === 'downloading' || systemStatus.state === 'error') && (
+            <div style={{ width: '100%', marginTop: '0.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', color: 'var(--text-light)', fontSize: '0.95rem' }}>
+                <span style={{ textAlign: 'left', wordBreak: 'break-word', paddingRight: '1rem', color: systemStatus.state === 'error' ? '#ef4444' : 'var(--text-light)' }}>
+                  {systemStatus.message}
+                </span>
+                <span style={{ fontWeight: 700, minWidth: '45px', textAlign: 'right', color: systemStatus.state === 'error' ? '#ef4444' : 'var(--accent-primary)' }}>
+                  {systemStatus.progress}%
+                </span>
+              </div>
+              <div style={{ width: '100%', height: '10px', background: 'rgba(255, 255, 255, 0.08)', borderRadius: '6px', overflow: 'hidden' }}>
+                <div style={{
+                  height: '100%',
+                  width: `${Math.max(2, systemStatus.progress)}%`,
+                  background: systemStatus.state === 'error' ? '#ef4444' : 'var(--accent-ai-gradient)',
+                  borderRadius: '6px',
+                  transition: 'width 0.3s ease',
+                  boxShadow: systemStatus.state === 'error' ? 'none' : '0 0 12px rgba(0, 163, 255, 0.5)'
+                }} />
+              </div>
+
+              {systemStatus.state === 'downloading' && (
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '1.2rem' }}>
+                  Please keep KyōRenzu open. Downloads stream with real-time verification and resume automatically if network fluctuates.
+                </p>
+              )}
+
+              {systemStatus.state === 'error' && (
+                <div style={{ marginTop: '1.8rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.8rem' }}>
+                  <button 
+                    className="action-btn" 
+                    style={{
+                      fontSize: '1.05rem',
+                      padding: '0.85rem 2rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                      borderRadius: '12px',
+                      cursor: 'pointer',
+                      fontWeight: 600,
+                      boxShadow: '0 4px 16px rgba(239, 68, 68, 0.35)'
+                    }}
+                    onClick={() => fetch(`${API_BASE}/api/system/download`, {method: 'POST'})}
+                  >
+                    <RefreshCw size={18} />
+                    Retry Download
+                  </button>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    Files already downloaded are saved and will not be re-downloaded.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     )
   }
@@ -2183,7 +2377,14 @@ function App() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
-                    setActiveTab('search');
+                    e.preventDefault();
+                    if (searchDebounceRef.current) {
+                      clearTimeout(searchDebounceRef.current);
+                    }
+                    if (activeTab !== 'search') {
+                      setActiveTab('search');
+                    }
+                    executeSearch(1, true, searchQuery);
                   }
                 }}
               />
@@ -2191,6 +2392,41 @@ function App() {
           </div>
 
           <div className="header-right">
+            {/* Safe Mode / NSFW Toggle Badge */}
+            <div 
+              className={`header-action safe-mode-action ${safeMode ? 'mode-safe' : 'mode-nsfw'}`}
+              title={safeMode ? "Safe Mode: ON (18+ Hentai/Erotica hidden; Ecchi allowed). Click to toggle NSFW mode." : "Safe Mode: OFF (18+ Explicit content visible). Click to enable Safe Mode."}
+              onClick={toggleSafeMode}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+                padding: '4px 10px',
+                borderRadius: '8px',
+                background: safeMode ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.16)',
+                border: safeMode ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid rgba(244, 63, 94, 0.55)',
+                transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                marginRight: '4px',
+                boxShadow: safeMode ? '0 0 10px rgba(16, 185, 129, 0.15)' : '0 0 12px rgba(244, 63, 94, 0.25)'
+              }}
+            >
+              {safeMode ? (
+                <ShieldCheck size={14} style={{ color: '#10B981' }} />
+              ) : (
+                <ShieldAlert size={14} style={{ color: '#F43F5E' }} />
+              )}
+              <span style={{
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                letterSpacing: '0.02em',
+                color: safeMode ? '#34D399' : '#FB7185',
+                whiteSpace: 'nowrap'
+              }}>
+                {safeMode ? 'Safe Mode' : '18+ NSFW'}
+              </span>
+            </div>
+
             {/* OTA Sync Status Badge */}
             <div 
               className={`header-action ota-sync-action ${isSyncingOta ? 'syncing' : ''}`} 
@@ -2674,19 +2910,22 @@ function App() {
                           </span>
                         ))}
 
-                        <div style={{ position: 'relative', flex: 1, minWidth: '170px' }}>
+                        <div ref={seedInputContainerRef} style={{ position: 'relative', flex: 1, minWidth: '170px' }}>
                           <input
                             type="text"
                             placeholder={seedChips.length === 0 ? "Type anime seed (or leave empty for pure-prompt) and press Enter..." : "+ add seed (+ / -)..."}
                             value={newAnchorInput}
                             onChange={(e) => setNewAnchorInput(e.target.value)}
-                            onFocus={() => { if (seedSuggestions.length > 0) setShowSeedSuggestions(true); }}
+                            onFocus={() => { if (seedSuggestions.length > 0 && newAnchorInput.trim().length >= 2) setShowSeedSuggestions(true); }}
+                            onBlur={() => { setTimeout(() => setShowSeedSuggestions(false), 200); }}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ',') {
                                 e.preventDefault();
                                 if (newAnchorInput.trim()) {
                                   addSeedChip(newAnchorInput.trim(), false);
                                 }
+                              } else if (e.key === 'Escape') {
+                                setShowSeedSuggestions(false);
                               }
                             }}
                             style={{ width: '100%', background: 'transparent', border: 'none', color: '#FFFFFF', outline: 'none', fontSize: '0.85rem' }}
@@ -2698,9 +2937,12 @@ function App() {
                                 <div 
                                   key={s.mal_id} 
                                   className="seed-suggestion-item"
-                                  onMouseDown={() => addSeedChip(s.title || s.title_english, false)}
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    addSeedChip(s.title_english || s.title, false);
+                                  }}
                                 >
-                                  <span>{s.title || s.title_english}</span>
+                                  <span>{s.title_english || s.title}</span>
                                   {s.year && <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{s.year}</span>}
                                 </div>
                               ))}
@@ -3947,6 +4189,15 @@ function App() {
                     placeholder="Search anime..." 
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (searchDebounceRef.current) {
+                          clearTimeout(searchDebounceRef.current);
+                        }
+                        executeSearch(1, true, searchQuery);
+                      }
+                    }}
                   />
                 </div>
               </div>
@@ -3968,7 +4219,7 @@ function App() {
                     }}
                   >
                     <option value="">Any</option>
-                    {['Action','Adventure','Comedy','Drama','Fantasy','Romance','Sci-Fi','Slice of Life','Thriller','Mystery','Mecha','Sports','Music'].map(g => (
+                    {['Action','Adventure','Comedy','Drama','Fantasy','Romance','Sci-Fi','Slice of Life','Thriller','Mystery','Mecha','Sports','Music','Ecchi', ...(!safeMode ? ['Hentai','Erotica'] : [])].map(g => (
                       <option key={g} value={g}>{g}</option>
                     ))}
                   </select>

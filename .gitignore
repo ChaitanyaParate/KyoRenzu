@@ -21,6 +21,7 @@ nohup.out
 # ── Python environment ────────────────────────────────────────────────────────
 venv/
 .build_venv/
+.build_venv_win/
 __pycache__/
 *.py[cod]
 
@@ -65,5 +66,7 @@ logo.png
 
 covers.zip
 *.npy
+bin/
+*.7z
 
 

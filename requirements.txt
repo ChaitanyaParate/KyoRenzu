@@ -37,4 +37,4 @@ filelock==3.29.0
 requests==2.33.1
 
 # Text embeddings
-sentence-transformers==3.0.1
+sentence-transformers>=3.0.1

@@ -1,6 +1,6 @@
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const http = require('http');
 const net = require('net');
 
@@ -61,6 +61,13 @@ function createWindow(port) {
     });
   }
 
+  // Allow toggling DevTools with F12 or Ctrl+Shift+I
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {
+      mainWindow.webContents.toggleDevTools();
+    }
+  });
+
   // Pre-seed window global variables once DOM begins loading
   mainWindow.webContents.on('did-finish-load', () => {
     mainWindow.webContents.executeJavaScript(
@@ -75,7 +82,8 @@ function startPythonBackend(port) {
   if (isDev) {
     console.log(`Running in dev mode. Assuming Python backend is running on port ${port} or started manually.`);
   } else {
-    const binaryPath = path.join(process.resourcesPath, 'api', 'api');
+    const binName = process.platform === 'win32' ? 'api.exe' : 'api';
+    const binaryPath = path.join(process.resourcesPath, 'api', binName);
     
     console.log(`Starting bundled Python backend on port ${port}:`, binaryPath);
     pythonProcess = spawn(binaryPath, [], {
@@ -83,6 +91,8 @@ function startPythonBackend(port) {
       stdio: 'pipe',
       env: {
         ...process.env,
+        PYTHONIOENCODING: 'utf-8',
+        PYTHONUTF8: '1',
         KYORENZU_PORT: String(port)
       }
     });
@@ -103,11 +113,11 @@ function startPythonBackend(port) {
 function teardownPythonBackend() {
   if (pythonProcess && pythonProcess.pid) {
     try {
-      if (process.platform !== 'win32') {
+      if (process.platform === 'win32') {
+        spawnSync('taskkill', ['/pid', String(pythonProcess.pid), '/T', '/F']);
+      } else {
         // Send SIGTERM to process group so api.py lifespan and atexit fire cleanly
         process.kill(-pythonProcess.pid, 'SIGTERM');
-      } else {
-        pythonProcess.kill();
       }
     } catch (e) {
       // Process might already be dead

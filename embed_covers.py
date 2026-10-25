@@ -25,14 +25,14 @@ BATCH_SIZE = 64  # reduced from 256 — large model needs ~3× more VRAM per ima
 # ── Device selection (GPU preferred, CPU fallback) ───────────────────────────
 if torch.cuda.is_available() and os.environ.get("FORCE_CPU") != "1":
     DEVICE = "cuda"
-    print(f"[embed_covers] ✔ GPU detected: {torch.cuda.get_device_name(0)}")
+    print(f"[embed_covers] [OK] GPU detected: {torch.cuda.get_device_name(0)}")
 else:
     DEVICE = "cpu"
     if os.environ.get("FORCE_CPU") == "1":
-        print("[embed_covers] ⚠ FORCE_CPU=1 set — running on CPU (slow).")
+        print("[embed_covers] [!] FORCE_CPU=1 set -- running on CPU (slow).")
     else:
         print(
-            "[embed_covers] ⚠ CUDA not available in this session. Running on CPU.\n"
+            "[embed_covers] [!] CUDA not available in this session. Running on CPU.\n"
             "  Tip: For GPU speed, run from a full terminal where 'nvidia-smi' works."
         )
 print(f"[embed_covers] Device: {DEVICE}")
@@ -55,7 +55,7 @@ def load_existing_index():
         with open(INDEX_PATH, "r") as f:
             index = json.load(f)  # {str(mal_id): row_idx}
         embeddings = np.load(EMBEDDINGS_PATH)
-        print(f"[embed_covers] Resuming — {len(index)} embeddings already computed.")
+        print(f"[embed_covers] Resuming -- {len(index)} embeddings already computed.")
         return index, list(embeddings)
     return {}, []
 
@@ -113,7 +113,7 @@ def main():
     print(f"[embed_covers] {len(pending)} images left to embed.")
 
     if not pending:
-        print("[embed_covers] Nothing to do — index is complete.")
+        print("[embed_covers] Nothing to do -- index is complete.")
         return
 
     # ── Batch embed ──────────────────────────────────────────────────────────
@@ -156,8 +156,8 @@ def main():
 
     # ── Save ─────────────────────────────────────────────────────────────────
     save_index(index, embeddings_list)
-    print(f"[embed_covers] Done. Saved {len(embeddings_list)} embeddings → {EMBEDDINGS_PATH}")
-    print(f"[embed_covers] Index saved → {INDEX_PATH}")
+    print(f"[embed_covers] Done. Saved {len(embeddings_list)} embeddings -> {EMBEDDINGS_PATH}")
+    print(f"[embed_covers] Index saved -> {INDEX_PATH}")
 
 
 if __name__ == "__main__":

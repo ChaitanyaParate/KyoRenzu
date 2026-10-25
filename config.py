@@ -25,10 +25,17 @@ APP_DATA_DIR = user_data_dir(APP_NAME, APP_AUTHOR)
 DATA_DIR = APP_DATA_DIR  # Standardized alias for all mutable artifacts
 os.makedirs(DATA_DIR, exist_ok=True)
 
+IS_WINDOWS = sys.platform == "win32"
+
 # User-scoped runtime directory for collision-free IPC sockets (XDG_RUNTIME_DIR or /tmp/kyorenzu-{uid})
-RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/kyorenzu-{os.getuid()}"
-os.makedirs(RUNTIME_DIR, mode=0o700, exist_ok=True)
-MPV_SOCKET_PATH = os.path.join(RUNTIME_DIR, "kyorenzu-mpv.sock")
+if IS_WINDOWS:
+    RUNTIME_DIR = DATA_DIR
+    os.makedirs(RUNTIME_DIR, exist_ok=True)
+    MPV_SOCKET_PATH = r"\\.\pipe\kyorenzu-mpv"
+else:
+    RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/kyorenzu-{os.getuid()}"
+    os.makedirs(RUNTIME_DIR, mode=0o700, exist_ok=True)
+    MPV_SOCKET_PATH = os.path.join(RUNTIME_DIR, "kyorenzu-mpv.sock")
 
 # HuggingFace model cache directory inside DATA_DIR
 MODELS_CACHE_DIR = os.path.join(DATA_DIR, "models_cache")
@@ -59,12 +66,7 @@ COVER_EMBEDDINGS_PATH = os.path.join(DATA_DIR, "cover_embeddings.npy")
 SYNOPSIS_EMBEDDINGS_PATH = os.path.join(DATA_DIR, "synopsis_embeddings.npy")
 
 def init_app_data():
-    """ Copies initial small databases, indexes, and binaries to AppData if they don't exist """
-    bundled_user_db = get_resource_path("user_library.db")
-    if os.path.exists(bundled_user_db) and not os.path.exists(USER_LIBRARY_DB_PATH):
-        print(f"Copying bundled user_library.db to {USER_LIBRARY_DB_PATH}")
-        shutil.copy(bundled_user_db, USER_LIBRARY_DB_PATH)
-        
+    """ Copies initial small indexes and binaries to AppData if they don't exist """
     for idx_file in ["embedding_index.json", "synopsis_index.json"]:
         src = get_resource_path(idx_file)
         dst = os.path.join(DATA_DIR, idx_file)
@@ -72,18 +74,60 @@ def init_app_data():
             print(f"Copying bundled {idx_file} to {dst}")
             shutil.copy(src, dst)
 
+    # Auto-link or copy local dataset if available on host machine
+    for core_file in ["anime_data.db", "cover_embeddings.npy", "synopsis_embeddings.npy"]:
+        dst = os.path.join(DATA_DIR, core_file)
+        if not os.path.exists(dst) or os.path.getsize(dst) == 0:
+            src = os.path.join(BASE_DIR, core_file)
+            if os.path.exists(src) and os.path.getsize(src) > 0:
+                print(f"[config] Linking/copying local {core_file} to {dst}")
+                shutil.copy(src, dst)
+
+    if not os.path.exists(COVERS_DIR) or len(os.listdir(COVERS_DIR)) < 100:
+        local_covers = os.path.join(BASE_DIR, "covers")
+        if os.path.isdir(local_covers) and len(os.listdir(local_covers)) >= 100:
+            try:
+                if IS_WINDOWS:
+                    import subprocess
+                    subprocess.run(["cmd.exe", "/c", f'mklink /J "{COVERS_DIR}" "{local_covers}"'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    os.symlink(local_covers, COVERS_DIR)
+                print(f"[config] Linked local covers to {COVERS_DIR}")
+            except Exception as e:
+                print(f"[config] Could not link local covers: {e}")
+
+    # Copy bundled or local bin/ executables (e.g. mpv.exe, d3dcompiler_43.dll) to AppData bin/
+    for bin_src_dir in [get_resource_path("bin"), os.path.join(BASE_DIR, "bin")]:
+        if os.path.isdir(bin_src_dir):
+            for b_file in os.listdir(bin_src_dir):
+                b_src = os.path.join(bin_src_dir, b_file)
+                b_dst = os.path.join(BIN_DIR, b_file)
+                if not os.path.exists(b_dst):
+                    try:
+                        if os.path.isdir(b_src):
+                            shutil.copytree(b_src, b_dst)
+                        else:
+                            shutil.copy2(b_src, b_dst)
+                    except Exception as e:
+                        print(f"[config] Could not copy {b_file} to bin: {e}")
+
     # Copy bundled ani-cli executable to writable AppData bin/ if not present
     bundled_ani_cli = get_resource_path(os.path.join("ani-cli-master", "ani-cli"))
     if not os.path.exists(ANI_CLI_BIN_PATH):
         if os.path.exists(bundled_ani_cli):
             print(f"Copying bundled ani-cli to {ANI_CLI_BIN_PATH}")
             shutil.copy(bundled_ani_cli, ANI_CLI_BIN_PATH)
-            os.chmod(ANI_CLI_BIN_PATH, 0o755)
+            if not IS_WINDOWS:
+                try:
+                    os.chmod(ANI_CLI_BIN_PATH, 0o755)
+                except Exception:
+                    pass
     else:
-        try:
-            os.chmod(ANI_CLI_BIN_PATH, 0o755)
-        except Exception:
-            pass
+        if not IS_WINDOWS:
+            try:
+                os.chmod(ANI_CLI_BIN_PATH, 0o755)
+            except Exception:
+                pass
 
     # Extract standalone auto_selector.py with shebang into BIN_DIR
     bundled_auto_sel = get_resource_path("auto_selector.py")
@@ -96,15 +140,17 @@ def init_app_data():
                     content = "#!/usr/bin/env python3\n" + content
                 with open(AUTO_SELECTOR_BIN_PATH, "w", encoding="utf-8") as wf:
                     wf.write(content)
-                os.chmod(AUTO_SELECTOR_BIN_PATH, 0o755)
+                if not IS_WINDOWS:
+                    os.chmod(AUTO_SELECTOR_BIN_PATH, 0o755)
                 print(f"[config] Extracted standalone auto_selector.py to {AUTO_SELECTOR_BIN_PATH}")
             except Exception as e:
                 print(f"[config] Could not extract auto_selector.py: {e}")
     else:
-        try:
-            os.chmod(AUTO_SELECTOR_BIN_PATH, 0o755)
-        except Exception:
-            pass
+        if not IS_WINDOWS:
+            try:
+                os.chmod(AUTO_SELECTOR_BIN_PATH, 0o755)
+            except Exception:
+                pass
 
     # Ensure local CLIP model is accessible in DATA_DIR if present on host
     local_clip_src = os.path.join(BASE_DIR, "models", "clip-vit-large-patch14")

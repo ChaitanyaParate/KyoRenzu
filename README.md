@@ -12,13 +12,13 @@
 [![SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL-003B57.svg)](https://www.sqlite.org/wal.html)
 [![CLIP](https://img.shields.io/badge/Vision-CLIP%20ViT--L%2F14-orange.svg)](https://github.com/openai/CLIP)
 [![SentenceTransformers](https://img.shields.io/badge/NLP-all--MiniLM--L6--v2-brightgreen.svg)](https://www.sbert.net/)
-[![Hardware Agnostic](https://img.shields.io/badge/Platform-Intel%20%7C%20AMD%20%7C%20NVIDIA-success.svg)](#-hardware-agnostic-cpu-build--packaging-pipeline)
-[![AppImage Size](https://img.shields.io/badge/AppImage-360%20MB-blueviolet.svg)](#-production-benchmarks--performance-gains)
+[![Platform: Linux & Windows](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%2010%2B11-blue.svg)](#-download--quickstart)
+[![Distribution](https://img.shields.io/badge/Distribution-AppImage%20%7C%20Windows%20Portable%20.exe-blueviolet.svg)](#-download--quickstart)
 [![Test Suite](https://img.shields.io/badge/Tests-11%2F11%20Passing-brightgreen.svg)](#-11-test-automated-verification--benchmark-suite)
 
 **"Don't judge a book by its cover" — but we absolutely will judge anime by theirs.**
 
-[Download AppImage (Linux)](#-download--quickstart) • [Architecture Overview](#-system-architecture) • [Portability & Packaging Pipeline](#-hardware-agnostic-cpu-build--packaging-pipeline) • [Autonomous OTA Pipeline](#-autonomous-ota-delta-sync--live-embedding-engine) • [ML Formulation](#-multimodal-machine-learning-engine) • [AI Discover Studio & Themes](#-ai-discover-studio--color-aesthetic-studio) • [Library 2.0 & Taste DNA](#-library-20--ml-taste-analytics-hub) • [API Specification](#-exhaustive-api-reference) • [Performance Benchmarks](#-production-benchmarks--performance-gains) • [Verification Suite](#-11-test-automated-verification--benchmark-suite) • [Developer Setup](#-building-from-source)
+[Download (Windows & Linux)](#-download--quickstart) • [Architecture Overview](#-system-architecture) • [Cross-Platform Packaging Pipeline](#-hardware-agnostic-cpu-build--packaging-pipeline) • [Autonomous OTA Pipeline](#-autonomous-ota-delta-sync--live-embedding-engine) • [ML Formulation](#-multimodal-machine-learning-engine) • [AI Discover Studio & Themes](#-ai-discover-studio--color-aesthetic-studio) • [Library 2.0 & Taste DNA](#-library-20--ml-taste-analytics-hub) • [API Specification](#-exhaustive-api-reference) • [Performance Benchmarks](#-production-benchmarks--performance-gains) • [Verification Suite](#-11-test-automated-verification--benchmark-suite) • [Building from Source](#-building-from-source)
 
 </div>
 
@@ -26,7 +26,7 @@
 
 ## 📖 Executive Summary
 
-**KyōRenzu (共レンズ — Resonance Lens)** is an industrial-grade desktop streaming workstation, autonomous data synchronization engine, and multimodal artificial intelligence recommendation system. Engineered for performance purists, desktop power users, and machine learning researchers, KyōRenzu bridges the chasm between deep high-dimensional neural vector models and instantaneous, zero-ad hardware-accelerated video playback.
+**KyōRenzu (共レンズ — Resonance Lens)** is an industrial-grade desktop streaming workstation, autonomous data synchronization engine, and multimodal artificial intelligence recommendation system. Engineered for performance purists, desktop power users, and machine learning researchers, KyōRenzu bridges the chasm between deep high-dimensional neural vector models and instantaneous, zero-ad hardware-accelerated video playback across both **Linux** and **Windows 10/11**.
 
 Traditional anime recommendation systems suffer from severe collaborative filtering cold-start dilemmas, generic tag pollution, and static database obsolescence. KyōRenzu redefines discovery through **twelve architectural pillars**:
 
@@ -36,11 +36,16 @@ Traditional anime recommendation systems suffer from severe collaborative filter
 4. **Statistical Genre Co-Occurrence Dynamics**: Empirical transition probabilities derived from an offline-computed co-occurrence graph spanning 78 distinct genres and 2,608 correlated pairs.
 5. **Vectorized Maximal Marginal Relevance (MMR)**: Real-time candidate diversity re-ranking executing via single-instruction BLAS matrix dot-products ($\mathbf{C}\mathbf{S}^T$) with zero-norm mathematical safeguards ($\epsilon = 10^{-12}$) preventing numerical poisoning.
 6. **Autonomous OTA Background Sync & Live Embedding**: An autonomous background worker querying AniList GraphQL for seasonal releases, updating local SQLite WAL tables, asynchronously streaming cover visuals, computing live CLIP and SentenceTransformer vectors on-device, hot-swapping memory caches, and atomically persisting changes to disk via crash-proof temporary file renames with OS-level `fsync`.
-7. **Native Hardware-Accelerated Video Delivery & Portability**: Decoupled POSIX process orchestration driving `ani-cli` and `mpv` over user-scoped Unix domain socket IPC (`$XDG_RUNTIME_DIR/kyorenzu-mpv.sock` or `/tmp/kyorenzu-{uid}/kyorenzu-mpv.sock`) with zero host Python dependencies, session-scoped idempotent scrobbling, and two-tier process group teardown.
-8. **Ultra-Slim Hardware-Agnostic CPU Distribution**: Fully decoupled from host GPU drivers, proprietary CUDA runtimes, and local Python interpreters. By isolating CPU-only PyTorch runtimes, dynamic symbol stripping, and aggressive dead-code pruning, the standalone Python backend binary was compressed from **2.76 GB to 243 MB (-91.2%)**, reducing the final Linux AppImage from **2.86 GB to 360 MB (-87.4%)** while executing seamlessly across Intel, AMD Radeon, and NVIDIA systems under both X11 and Wayland sessions.
+7. **Native Cross-Platform Hardware-Accelerated Video Delivery**: 
+   - **On Linux**: Decoupled POSIX process orchestration driving `ani-cli` and `mpv` over user-scoped Unix domain socket IPC (`$XDG_RUNTIME_DIR/kyorenzu-mpv.sock` or `/tmp/kyorenzu-{uid}/kyorenzu-mpv.sock`) with zero host Python dependencies.
+   - **On Windows**: Fully native playback with **zero dependency on WSL (Windows Subsystem for Linux)** or Git for Windows. Bundles a standalone POSIX shell environment (`bash.exe`, `sed`, `grep`, `awk`, `curl`, and supporting MSYS DLLs) directly in `bin/sh/`, alongside a portable Windows `bin/mpv.exe` media player communicating over Windows Named Pipe IPC (`\\.\pipe\kyorenzu-mpv.pipe`). Completely bypasses Microsoft's `C:\Windows\System32\bash.exe` WSL stub to guarantee out-of-the-box execution on any Windows 10/11 device without requiring CPU virtualization.
+8. **Ultra-Slim Hardware-Agnostic CPU Distribution**: Fully decoupled from host GPU drivers, proprietary CUDA runtimes, and local Python interpreters. By isolating CPU-only PyTorch runtimes, dynamic symbol stripping, and aggressive dead-code pruning:
+   - The standalone Python backend binary was compressed from **2.76 GB to 243 MB (-91.2%)**.
+   - The **Linux AppImage** distribution is compressed to just **360 MB (-87.4%)**, running seamlessly across Intel, AMD Radeon, and NVIDIA hardware on both Wayland and X11 sessions.
+   - The **Windows Portable Executable (`KyoRenzu-1.0.0.exe`)** packs the entire Electron desktop app, Python backend, SQLite database, vector matrices, MPV player, and POSIX shell environment into a single **669 MB** double-clickable binary requiring zero installation or admin privileges.
 9. **Autonomous Audio Track Failover & Stream Sanitization**: Zero-crash playback retry that detects missing English dub sources (`"No sources found for dub!"`), automatically falls back to Sub mode without throwing error dialogs, and filters out all ECMA-48/VT100 ANSI terminal escape codes (`\x1b[2K`, `[1;34m`, cursor movement codes) for human-readable toast notifications.
-10. **AI Discover Studio & Progressive Multimodal Synthesis**: Pure-prompt, seed-based, or hybrid taste synthesis combining Genres, Story Tropes, and Acoustic Vibes with interactive `+` / `−` seed badges (positive anchors vs. negative repulsors), live catalog autocomplete, granular library exclusion (`Hide Completed`, `Hide Watched/Watching`, `Hide Entire Library`, `Show All`), hard metadata filters (Minimum MAL score, TV/Movie/OVA formats, genre exclusion), on-focus progressive disclosure chips, and cross-environment custom preset persistence.
-11. **Color Aesthetic Studio (12-Theme OLED Engine)**: 12 hand-tuned colorways anchored by **Obsidian Azure** (`#00A3FF` / `#FF2A85` on `#07080B`), with instant CSS token injection, glassmorphic backdrop filters, and dual-layer persistence (localStorage + backend SQLite settings) surviving both web and desktop AppImage cold restarts.
+10. **AI Discover Studio & Progressive Multimodal Synthesis**: Pure-prompt, seed-based, or hybrid taste synthesis combining Genres, Story Tropes, and Acoustic Vibes with interactive `+` / `−` seed badges (positive anchors vs. negative repulsors), live catalog autocomplete, granular library exclusion (`Hide Completed`, `Hide Watched/Watching`, `Hide Entire Library`, `Show All`), hard metadata filters (Minimum MAL score, TV/Movie/OVA formats, genre exclusion), on-focus progressive disclosure chips, custom preset persistence, and a **Safe Mode / NSFW Toggle** that protects Top Anime and home feeds by default while maintaining database completeness.
+11. **Color Aesthetic Studio (12-Theme OLED Engine)**: 12 hand-tuned colorways anchored by **Obsidian Azure** (`#00A3FF` / `#FF2A85` on `#07080B`), with instant CSS token injection, glassmorphic backdrop filters, and dual-layer persistence (localStorage + backend SQLite settings) surviving both web and desktop AppImage/EXE cold restarts.
 12. **Curated High-Contrast Dark-Mode Design & Rigid Media Geometry**: Premium OLED Obsidian (`#07080B`), Electric Cerulean (`#00A3FF`), and Neon Sakura (`#FF2A85`) aesthetics with a circular optical aperture lens emblem, coupled with strict `56px x 80px` CSS-constrained media containers, glass placeholders, and image error suppression preventing broken layout text overflows.
 
 ---
@@ -52,8 +57,10 @@ Prior to the production optimization passes, unindexed full table scans, synchro
 | Metric / Operation | Baseline (Pre-Optimization) | Optimized Engine | Measured Gain / Impact |
 |---|---|---|---|
 | **Compiled Backend Binary (`dist/api/api`)** | `2,764 MB` (CUDA + dev bloat) | **`243 MB`** (CPU PyTorch + stripped symbols) | **-91.2% footprint reduction** |
-| **Packaged AppImage (`dist/electron/...`)** | `2,867 MB` (2.8 GB monolithic) | **`360 MB`** (Ultra-compact AppImage) | **-87.4% footprint reduction** |
-| **CUDA Shared Libraries (`libcuda`, `libcudart`)** | Bundled / Linked (Breaks on AMD/Intel) | **`0 bytes`** (100% Hardware-Agnostic CPU) | **Runs on any Linux GPU** |
+| **Packaged Linux AppImage** | `2,867 MB` (2.8 GB monolithic) | **`360 MB`** (Ultra-compact AppImage) | **-87.4% footprint reduction** |
+| **Packaged Windows Portable .exe** | N/A (Required Git + WSL + Python) | **`669 MB`** (All-in-one standalone .exe) | **Zero external dependencies** |
+| **CUDA Shared Libraries (`libcuda`, `libcudart`)** | Bundled / Linked (Breaks on AMD/Intel) | **`0 bytes`** (100% Hardware-Agnostic CPU) | **Runs on any Linux/Windows GPU** |
+| **Windows Shell & WSL Independence** | Depended on WSL / Git `bash.exe` | **Bundled `bin/sh/` MSYS runtime** | **Zero WSL / Hyper-V required** |
 | **`/api/random` Latency** | `63.53 ms` ($O(N)$ random table scan) | **`0.38 ms – 0.42 ms`** ($O(1)$ in-memory rowid index) | **151.1x – 167.4x faster** |
 | **Fuzzy Search Query Latency** | `1,613.21 ms` (main event loop) | **`140.88 ms – 177.84 ms`** (off-thread `_fuzzy_match_worker`) | **10.3x – 11.4x faster** |
 | **FastAPI Event Loop Starvation** | `1,613.21 ms` (unresponsive server) | **`0.00 ms`** (`run_in_threadpool` worker) | **Zero event-loop blocking** |
@@ -68,7 +75,7 @@ Prior to the production optimization passes, unindexed full table scans, synchro
 | **MMR Diversity Re-ranking** | Serial pairwise Python iterations | **Vectorized matrix dot-product ($\mathbf{C} \mathbf{S}^T$)** | **$O(K \cdot N \cdot D)$ single BLAS pass** |
 | **OTA Live Embedding Generation** | Full catalog re-indexing (~45 mins) | **Live incremental ingestion (<3s / entry)** | **Continuous background catalog growth** |
 | **Dynamic Port Negotiation** | Hardcoded port 8000 collisions | **Atomic `net.createServer()` scanner (8000+)** | **Zero startup port contention** |
-| **Display Server Protocol** | X11-only fallback | **Chromium Ozone Auto (`Wayland` & `X11`)** | **Native Wayland decorations** |
+| **Display Server Protocol** | X11-only fallback | **Chromium Ozone Auto (`Wayland` & `X11`)** + **Windows Win32** | **Native desktop decorations** |
 
 ---
 
@@ -84,7 +91,7 @@ flowchart TD
         UI["React 19 + Vite 6 UI\n(Glassmorphism / Recharts / Lucide)"]
         OptState["Optimistic State Manager\n(Debounced 300ms Mutators)"]
         OTAIndicator["OTA Sync Status Indicator\n(Animated RefreshCw & Tooltip)"]
-        Electron["Electron Shell (main.js)\nTwo-Tier Process Group Supervisor\nDynamic Port Scanner & Ozone Wayland"]
+        Electron["Electron Shell (main.js)\nTwo-Tier Process Supervisor\nLinux: Wayland/X11 | Windows: Win32"]
         
         UI --> OptState
         UI --> OTAIndicator
@@ -93,7 +100,7 @@ flowchart TD
 
     subgraph Backend ["Application Gateway Layer (FastAPI api.py)"]
         FastAPI["FastAPI Async Gateway (Dynamic Port)\nLifespan Context Manager"]
-        PGIDReg["Subprocess PGID Registry\n(atexit + SIGTERM Handlers)"]
+        PGIDReg["Subprocess Supervisor Registry\n(Linux: PGID setsid | Win: Job Tree)"]
         MemCache["In-Memory Lookup Cache\n(30,178 Rowids | 72,798 Strings)"]
         OTAWorker["Autonomous OTA Sync Worker\n(AniList GraphQL / 6h Interval)"]
         
@@ -120,18 +127,18 @@ flowchart TD
     subgraph Data ["Persistence Layer (SQLite3 WAL + Atomic Disk Storage)"]
         AnimeDB[("anime_data.db\n(30,000+ Anime Records)\nWAL Mode + Composite Covering Indexes\nMagic: 0x43504B52 | Version: 0x20260404")]
         UserDB[("user_library.db\n(Watchlist, Scores, Notes)\nUnique mal_id Index\nWAL Mode")]
-        CoversDir["Covers Cache Directory\n(~/.local/share/KyoRenzu/covers/)"]
+        CoversDir["Covers Cache Directory\n(Linux: ~/.local/share/KyoRenzu/covers/\nWindows: %APPDATA%/KyoRenzu/covers/)"]
         NpyEmbeddings["Atomic Matrix Files (.npy)\ncover_embeddings.npy / synopsis_embeddings.npy\n(Crash-proof .tmp + fsync + os.replace)"]
         
         AnimeDB --> MemCache
         NpyEmbeddings --> LivePipeline
     end
 
-    subgraph Player ["Native GPU Streaming Pipeline"]
-        AniCli["ani-cli Subprocess\n(start_new_session=True / Setsid)"]
+    subgraph Player ["Native GPU Streaming Pipeline (Linux & Windows)"]
+        AniCli["ani-cli Subprocess\n(Linux: Native POSIX sh\nWindows: Bundled bin/sh/bash.exe)"]
         AutoSel["Frozen Binary Sub-Command\n(./dist/api/api --auto-select)\nHeadless ANSI Stripper + Ratio Matcher"]
-        MPV["mpv Media Player\n(GPU Video / VA-API Acceleration)"]
-        IPC["Unix Domain Socket\n($XDG_RUNTIME_DIR/kyorenzu-mpv.sock)"]
+        MPV["mpv Media Player\n(Linux: Hardware VA-API / VDPAU\nWindows: Bundled bin/mpv.exe d3d11va)"]
+        IPC["Cross-Platform IPC Telemetry\n(Linux: Unix Socket $XDG_RUNTIME_DIR\nWindows: Named Pipe \\\\.\\pipe\\kyorenzu-mpv.pipe)"]
         Scrobbler["MPV Scrobble Listener\n(Idempotent P >= 85% Auto-Scrobble)"]
 
         AniCli --> AutoSel
@@ -155,15 +162,17 @@ flowchart TD
 
 ## 📦 Hardware-Agnostic CPU Build & Packaging Pipeline
 
-A major engineering challenge in distributing deep learning desktop applications on Linux is the dependency footprint: PyTorch GPU wheels bundle over **2.7 GB** of CUDA runtime shared libraries (`libtorch_cuda.so`, `libcudnn.so`, `libcublas.so`, `nvidia/*`), creating massive binary bloat and crashing on systems with AMD Radeon or Intel integrated graphics.
+A major engineering challenge in distributing deep learning desktop applications across Linux and Windows is the dependency footprint: PyTorch GPU wheels bundle over **2.7 GB** of CUDA runtime shared libraries (`libtorch_cuda.so` / `.dll`, `libcudnn`, `libcublas`, `nvidia/*`), creating massive binary bloat and crashing on systems with AMD Radeon or Intel integrated graphics. Furthermore, shell-based streaming pipelines like `ani-cli` typically break on Windows unless complex external layers like WSL or Git for Windows are installed.
 
-KyōRenzu eliminates this through an **ultra-clean, hardware-agnostic CPU packaging pipeline**:
+KyōRenzu eliminates all external prerequisites on both platforms through **hardware-agnostic, zero-CUDA CPU packaging pipelines**:
+
+### 1. Linux AppImage Pipeline
 
 ```mermaid
 flowchart LR
     DevVenv["Development venv\n(CUDA PyTorch for offline training)\nUntouched"] -.-> CleanBuild
     
-    subgraph Pipeline ["Automated Packaging Pipeline"]
+    subgraph PipelineLinux ["Automated Linux Packaging Pipeline"]
         CleanBuild[".build_venv\n(Isolated Environment)"] --> PipCPU["pip install torch torchvision\n--index-url download.pytorch.org/whl/cpu"]
         PipCPU --> ExcludeBloat["PyInstaller api.spec\nExclude: nvidia, triton, scipy, pandas,\nsklearn, matplotlib, cv2, gradio, numba"]
         ExcludeBloat --> TVOps["Glob & Bundle torchvision C++ ops\n(_C_stable.so, image_stable.so, torchvision.libs)"]
@@ -171,31 +180,53 @@ flowchart LR
         FilterCuda --> StripSymbols["ELF Symbol Stripping\n(strip=True in EXE)\nSaves 85MB on PyTorch, 30MB on curl_cffi"]
     end
     
-    Pipeline --> PythonBinary["dist/api/api\n(243 MB Single Binary)"]
+    PipelineLinux --> PythonBinary["dist/api/api\n(243 MB Single Binary)"]
     PythonBinary --> ElectronBuilder["electron-builder --linux\n(SquashFS Compression)"]
     ElectronBuilder --> FinalAppImage["dist/electron/KyoRenzu-1.0.0.AppImage\n(360 MB Total)"]
 ```
 
+### 2. Windows Portable Single-Executable Pipeline
+
+On Windows, `build_windows_portable.bat` automatically configures an isolated build environment (`.build_venv_win`), bundles a portable copy of `mpv.exe`, extracts a standalone POSIX shell runtime (`bin/sh/`), compiles `dist/api/api.exe`, and packages everything into a single portable `.exe`:
+
+```mermaid
+flowchart LR
+    WinBatch["build_windows_portable.bat\n(Automated 1-Click Builder)"] --> WinVenv[".build_venv_win\n(Isolated CPU PyTorch 2.x)"]
+    
+    subgraph PipelineWin ["Windows Bundling & Packaging Engine"]
+        WinVenv --> PyInstWin["PyInstaller api.spec\n(Compile dist/api/api.exe)"]
+        PyInstWin --> BundleMPV["Bundle Portable MPV\n(bin/mpv.exe)"]
+        BundleMPV --> BundleShell["Bundle Standalone POSIX Shell\n(bin/sh/bash.exe, sed, grep, awk, curl)"]
+        BundleShell --> ReactBuild["Build React 19 Frontend\n(web/dist/index.html)"]
+    end
+    
+    PipelineWin --> WinElectronBuilder["electron-builder --win portable\n(7z / NSIS Compression)"]
+    WinElectronBuilder --> FinalWinExe["dist/electron/KyoRenzu-1.0.0.exe\n(669 MB All-In-One Standalone)"]
+```
+
 ### Key Engineering Hardening:
-1. **Isolated Build Virtual Environment (`.build_venv`)**:
+1. **Isolated Build Virtual Environments (`.build_venv` & `.build_venv_win`)**:
    - The developer's primary `./venv` (configured with CUDA for model exploration) is kept 100% untouched.
-   - A dedicated `.build_venv` is configured with CPU-only wheels (`torch-2.14.1+cpu`, `torchvision-0.29.1+cpu`), eliminating all 2.7 GB of NVIDIA shared objects.
+   - Dedicated build venvs are configured strictly with CPU-only wheels (`torch-2.x+cpu`, `torchvision-0.x+cpu`), eliminating all 2.7 GB of NVIDIA shared objects.
 2. **Dynamic Binary Filtering & Torchvision C++ Extension Resolution ([api.spec](api.spec))**:
-   - PyInstaller's default torchvision hook searches for `_C.so` and fails on PyTorch 2.x which compiles `_C_stable.so` and `image_stable.so`. `api.spec` dynamically globs and injects these companion shared objects into `a.binaries`, preventing `operator torchvision::nms does not exist` runtime exceptions.
+   - PyInstaller's default torchvision hook searches for `_C.so` / `_C.pyd` and fails on PyTorch 2.x which compiles `_C_stable` and `image_stable`. `api.spec` dynamically globs and injects these companion shared objects into `a.binaries`, preventing `operator torchvision::nms does not exist` runtime exceptions.
    - Dynamic regex filters remove stray CUDA binaries and test executables while strictly whitelisting `torch_shm_manager` (which PyTorch requires for multiprocessing initialization).
 3. **Lazy Dependency Decoupling ([input_parser.py](input_parser.py))**:
    - The top-level `pandas` import was wrapped in a lazy `try...except ImportError: pd = None` block with `df: Any` type annotations, decoupling the runtime parser from the heavy pandas ecosystem and shaving over 60 MB of unnecessary dependencies.
-4. **Symbol Table Stripping (`strip=True`)**:
+4. **Symbol Table Stripping (`strip=True` on Linux)**:
    - Passing `strip=True` instructs PyInstaller's bootloader to invoke `/usr/bin/strip --strip-unneeded` across all compiled `.so` files during archive creation, cutting `libtorch_cpu.so` from 418 MB to 333 MB and `curl_cffi` from 37 MB to 6.5 MB.
 5. **Zero Host CUDA Verification**:
    - `ldd dist/api/api` confirms linkage exclusively against standard POSIX libc (`libc.so.6`, `libdl.so.2`, `libz.so.1`, `libpthread.so.0`).
    - `strings dist/api/api | grep -E "libcuda\.so|libcudart\.so"` returns **ZERO MATCHES**, guaranteeing that the compiled AppImage starts cleanly on any Linux hardware.
+6. **Zero WSL & Git Prerequisite on Windows**:
+   - [api.py](api.py) implements hardened shell resolution (`resolve_windows_bash()`) that prioritizes the bundled `bin/sh/bash.exe` and explicitly blacklists `C:\Windows\System32\bash.exe` (Microsoft's WSL launcher stub). This eliminates `Catastrophic failure` crashes on Windows PCs with Hyper-V or CPU virtualization disabled.
+   - Sets `ANI_CLI_PLAYER="mpv.exe"` in the playback subprocess environment so `ani-cli` directly invokes the bundled `bin/mpv.exe`.
 
 ---
 
 ## 🔄 Autonomous OTA Delta Sync & Live Embedding Engine
 
-KyōRenzu contains an autonomous, self-healing background synchronization engine that keeps the 30,000+ anime catalog and deep neural embedding matrices current with seasonal and weekly releases—even when running inside a read-only packaged Linux `.AppImage`.
+KyōRenzu contains an autonomous, self-healing background synchronization engine that keeps the 30,000+ anime catalog and deep neural embedding matrices current with seasonal and weekly releases—even when running inside a read-only packaged Linux `.AppImage` or Windows portable `.exe`.
 
 ### 1. Storage Architecture & Path Resolution
 In packaged desktop distributions (AppImage, PyInstaller, Snap), the application executable directory is mounted read-only. KyōRenzu solves this through canonical writable data directory resolution in [config.py](config.py):
@@ -869,8 +900,27 @@ KyōRenzu includes a comprehensive end-to-end reliability, numerical safety, inv
 
 ## 💻 Download & Quickstart
 
-### 1. Download AppImage (Linux)
-KyōRenzu is distributed as a self-contained portable AppImage. On first execution, it automatically initialises directories and hydrates database, embeddings, and cover assets directly into `~/.local/share/KyoRenzu/`.
+### 1. Windows 10 & 11 (Portable Standalone Executable)
+KyōRenzu on Windows is packaged as a single, self-contained portable executable. It bundles the Electron UI, Python backend, SQLite database, vector matrices, media player (`mpv.exe`), and POSIX shell runtime directly inside.
+
+- **Zero Installation**: Does not require an installer, Python, Git for Windows, or admin rights.
+- **Zero WSL Dependency**: Runs 100% natively on Windows without requiring Windows Subsystem for Linux (WSL) or CPU virtualization.
+
+📥 **[Download KyoRenzu 1.0.0 Windows Portable .exe (Google Drive)](https://drive.google.com/file/d/1jZj3zErmLrjbsNGwDIk8lA-Mddh3kaZJ/view?usp=sharing)**
+
+```text
+1. Download and double-click KyoRenzu-1.0.0.exe
+2. If Windows SmartScreen appears ("Windows protected your PC"), click "More info" -> "Run anyway"
+3. The app initializes, opens the UI, and starts streaming immediately!
+```
+
+---
+
+### 2. Linux (Portable AppImage)
+Distributed as a self-contained portable AppImage. On first execution, it automatically initializes data directories and hydrates database, embeddings, and cover assets directly into `~/.local/share/KyoRenzu/`.
+
+- **Display Server Support**: Supports both native Wayland and X11 sessions via Chromium Ozone Auto.
+- **Hardware-Agnostic**: CPU-only PyTorch runtimes guarantee zero CUDA driver crashes across Intel, AMD Radeon, and NVIDIA hardware.
 
 📥 **[Download KyoRenzu 1.0.0 AppImage (Google Drive)](https://drive.google.com/file/d/1yyyV8D3Aq-eon5ARbEWiRJiyJk5zVj7d/view?usp=sharing)**
 
@@ -885,11 +935,16 @@ chmod +x KyoRenzu-1.0.0.AppImage
 ## 🛠️ Building from Source
 
 ### Prerequisites
-- **Operating System**: Linux (Ubuntu 20.04+, Debian 12+, Fedora 38+, Arch Linux)
-- **Node.js**: v18.0.0+ and `npm`
-- **Python**: 3.10, 3.11, or 3.12
-- **System Media Player**: `mpv` (`sudo apt install mpv` or `sudo pacman -S mpv`)
-- **System Utilities**: `curl`, `grep`, `sed`, `fzf`
+
+| Component | Linux Requirement | Windows Requirement |
+|---|---|---|
+| **Operating System** | Ubuntu 20.04+, Debian 12+, Arch, Fedora | Windows 10 or Windows 11 (64-bit) |
+| **Node.js** | v18.0.0+ and `npm` | v18.0.0+ and `npm` ([nodejs.org](https://nodejs.org/)) |
+| **Python** | 3.10, 3.11, or 3.12 | 3.10, 3.11, or 3.12 ([python.org](https://www.python.org/)) |
+| **Media Player** | `mpv` (`sudo apt install mpv` / `pacman -S mpv`) | Handled automatically (bundled into `bin/mpv.exe`) |
+| **POSIX Shell** | Native `bash`, `sed`, `grep`, `awk`, `curl` | Handled automatically (bundled into `bin/sh/`) |
+
+---
 
 ### Step 1: Clone Repository
 ```bash
@@ -897,13 +952,27 @@ git clone https://github.com/ChaitanyaParate/KyoRenzu.git
 cd KyoRenzu
 ```
 
+---
+
 ### Step 2: Configure Development Environment
+
+#### On Linux:
 ```bash
 python3 -m venv venv
 source venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
+
+#### On Windows (PowerShell / Command Prompt):
+```powershell
+python -m venv venv
+.\venv\Scripts\activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+---
 
 ### Step 3: Install Web Dependencies & Build Frontend
 ```bash
@@ -913,28 +982,69 @@ npm run build
 cd ..
 ```
 
+---
+
 ### Step 4: Run Verification Suite
 ```bash
+# Linux
 ./venv/bin/python test_verification_suite.py
+
+# Windows
+.\venv\Scripts\python test_verification_suite.py
 ```
 
-### Step 5: Run Desktop Application in Development
-Launch the three processes concurrently in separate terminals:
+---
 
+### Step 5: Run Desktop Application in Development
+Launch the three processes concurrently in separate terminal windows:
+
+#### Terminal 1: FastAPI Gateway
 ```bash
-# Terminal 1: FastAPI Gateway
+# Linux
 ./venv/bin/python api.py
 
-# Terminal 2: Vite Frontend Dev Server
-cd web && npm run dev
+# Windows
+.\venv\Scripts\python api.py
+```
 
-# Terminal 3: Electron Desktop Shell
+#### Terminal 2: Vite Frontend Dev Server
+```bash
+cd web
+npm run dev
+```
+
+#### Terminal 3: Electron Desktop Shell
+```bash
+# In the repository root
 npm start
 ```
 
-### Step 6: Package Standalone Linux Distributable
-KyōRenzu provides modular build scripts for frontend, backend, and full desktop packaging:
+---
 
+### Step 6: Package Standalone Distributables
+
+#### Option A: Windows (Single-Command Automated Build)
+KyōRenzu provides a fully automated one-click batch script that creates an isolated build environment (`.build_venv_win`), installs CPU PyTorch, downloads portable `mpv.exe`, configures the standalone `bin/sh/` POSIX runtime, builds React, compiles `api.exe`, and packages the standalone portable executable:
+
+```cmd
+build_windows_portable.bat
+```
+
+Or execute the steps manually:
+```cmd
+# 1. Build React frontend
+call npm run build:react
+
+# 2. Package Python backend
+.build_venv_win\Scripts\pyinstaller.exe api.spec --noconfirm --clean --distpath dist\api
+
+# 3. Package Windows portable .exe via electron-builder
+call npm run build:electron:win
+```
+The resulting portable executable will be generated at:
+`dist\electron\KyoRenzu-1.0.0.exe`
+
+#### Option B: Linux (Automated Packaging Pipeline)
 ```bash
 # 1. Setup dedicated CPU packaging virtual environment
 python3 -m venv .build_venv
@@ -951,8 +1061,7 @@ npm run build:python
 # 4. Package Linux .AppImage via electron-builder (360 MB total)
 npm run build:electron
 ```
-
-The resulting standalone executable will be generated at:
+The resulting standalone AppImage will be generated at:
 `dist/electron/KyoRenzu-1.0.0.AppImage`
 
 ---
@@ -961,17 +1070,22 @@ The resulting standalone executable will be generated at:
 
 ```text
 KyoRenzu/
-├── api.py                     # FastAPI gateway, dynamic port binding, PGID registry, MPV IPC listener
+├── api.py                     # FastAPI gateway, dynamic port binding, supervisor registry, MPV IPC listener
 ├── api.spec                   # Hardened PyInstaller spec (CPU Torchvision ops, symbol stripping, excludes)
 ├── auto_selector.py           # Headless ANSI-stripping menu matcher for ani-cli automation
+├── build_windows_portable.bat # Automated 1-click Windows build script (venv, MPV, POSIX shell, PyInstaller, Electron)
 ├── config.py                  # Thread-safe SQLite get_db_connection() helper, paths, and WAL initialization
 ├── recommender.py             # Multimodal ML engine: CLIP, MiniLM, CLAP, Genre Correlation, Vectorized MMR
 ├── input_parser.py            # User watchlist fuzzy matching and lazy-loaded title resolution parser
 ├── mal_scraper.py             # Async multiprocessing scraper (AniList GraphQL -> Jikan MAL -> Kitsu)
 ├── main.js                    # Electron runtime, dynamic port negotiation, Ozone Wayland, two-tier teardown
-├── package.json               # Root electron configuration and build scripts
+├── package.json               # Root electron configuration and build scripts (build:electron, build:electron:win)
 ├── requirements.txt           # Python backend dependencies (torch, transformers, rapidfuzz, fastapi)
 ├── test_verification_suite.py # Automated 11-test reliability, latency, and numerical safety benchmark suite
+│
+├── bin/                       # PORTABLE RUNTIME BINARIES (Windows Distribution)
+│   ├── mpv.exe                # Bundled standalone MPV media player with d3d11va acceleration
+│   └── sh/                    # Bundled standalone POSIX shell runtime (bash.exe, sed, grep, awk, curl, DLLs)
 │
 ├── ani-cli-master/            # INCLUDED SUBMODULE: POSIX bash anime scraper & video extraction engine
 │   └── ani-cli                # Core video stream resolver executable
@@ -999,17 +1113,21 @@ KyoRenzu/
 KyōRenzu's architecture is anchored by twelve non-negotiable engineering mandates:
 
 1. **Idempotent & Episode-Aware MPV Scrobbling**: Progress listener strictly bounds database updates to once per episode launch via session-scoped `has_scrobbled` flags, incrementing with `MAX(episodes_watched, played_episode)`.
-2. **Two-Tier Subprocess Teardown**: Isolates `ani-cli` in a dedicated session PGID (`os.setsid`) and guarantees teardown via Python `lifespan`/`atexit` hooks and Electron `process.kill(-pid, 'SIGTERM')`.
+2. **Cross-Platform Two-Tier Subprocess Teardown**: 
+   - *Linux*: Isolates `ani-cli` in a dedicated session PGID (`os.setsid`) and guarantees teardown via Python `lifespan`/`atexit` hooks and Electron `process.kill(-pid, 'SIGTERM')`.
+   - *Windows*: Employs Windows process tree termination (`taskkill /F /T /PID`) and graceful Named Pipe teardown on application exit, preventing orphaned `mpv.exe` or `bash.exe` processes.
 3. **OTA Cache Coherency**: Thread-safe `refresh_memory_caches` hook instantly propagates background AniList sync records into in-memory search choices and candidate matrices without server restart.
 4. **Thread-Safe SQLite Concurrency**: `WAL` journal mode enabled globally with 5000ms busy timeouts and strictly scoped per-request/per-thread connections.
 5. **Vectorized MMR Numerical Stability**: Pre-normalization norm floor ($\epsilon = 10^{-12}$) guarantees zero `NaN` contamination during dot-product matrix multiplication.
 6. **Debounced Optimistic UI Updates**: Client applies optimistic UI state immediately with a 300ms trailing debounce sending exact target integers, eliminating race conditions.
-7. **Guaranteed Upper-Bound Episode Clamping**: Every playback trigger (`/api/play`, quick-play buttons, modal jump inputs) and library mutation (`POST /api/user_library`, batch updates, MPV IPC listener) is strictly bounded by `Math.min(episode, total_episodes)` whenever `total_episodes > 0`. Completed titles (e.g. `19 / 19 EPS`) render `▶ Ep 19` rather than `▶ Ep 20`, guaranteeing that playback requests never exceed the canonical maximum episode limit.
-8. **Hardware-Agnostic CPU Portability**: The packaged distribution is strictly bound to CPU-only PyTorch runtimes with symbol-stripped shared libraries and dynamic port negotiation, ensuring zero CUDA driver dependencies and flawless execution across NVIDIA, AMD, and Intel GPUs on both Wayland and X11 sessions.
+7. **Cross-Platform Stream Player & Shell Isolation**:
+   - On Linux, utilizes native system `mpv` and Unix domain sockets (`$XDG_RUNTIME_DIR/kyorenzu-mpv.sock`).
+   - On Windows, uses bundled `bin/mpv.exe` and bundles a standalone POSIX shell in `bin/sh/bash.exe`. Explicitly blocks `C:\Windows\System32\bash.exe` to isolate the app from broken WSL installations and ensures `ANI_CLI_PLAYER="mpv.exe"` is injected into subprocess environments.
+8. **Hardware-Agnostic CPU Portability**: The packaged distributions are strictly bound to CPU-only PyTorch runtimes with symbol-stripped shared libraries and dynamic port negotiation, ensuring zero CUDA driver dependencies and flawless execution across NVIDIA, AMD, and Intel GPUs on both Wayland, X11, and Windows sessions.
 9. **Autonomous Audio Track Failover & Stream Sanitization**: Playback invocations requesting English dub tracks automatically intercept provider source exhaustion (`"No sources found for dub!"`) and immediately re-trigger in Sub mode with zero UI crashes or blocking dialogs, while all stderr/stdout streams undergo two-tier ECMA-48/VT100 escape sequence cleansing (`\x1b[...]`, cursor repositioning, orphaned brackets) for human-readable notifications.
 10. **Rigid Media Geometry & Local-First Asset Resolution**: In-memory catalog joins in `/api/user_library` prioritize local disk caches in `$COVERS_DIR` over transient third-party CDN/S3 signatures, while frontend list items strictly isolate image elements within `56px x 80px` CSS-constrained wrappers featuring glass placeholders (`<ImageIcon />`) and broken-image suppression (`alt=""`, `onError` display hiding) that completely prevents broken media text bleeding or layout deformation.
-11. **Cross-Environment Modal Safety & Zero Window.Prompt Reliance**: Client dialog interactions (e.g. saving custom aesthetic presets, setting profiles) strictly avoid blocking synchronous browser primitives (`window.prompt`, `window.alert`, `window.confirm`), implementing custom in-app glassmorphic modal controllers (`renderSavePresetModal`) that operate identically across standard web browsers and packaged Electron Linux AppImage environments where Chromium disables native prompt dialogues.
-12. **Seedless Pure-Prompt & Multi-Centroid Latent Projection**: The recommendation pipeline guarantees mathematical resolution for seedless queries (zero positive/negative anime seeds) by dynamically deriving candidate dot products directly from encoded CLIP and MiniLM text projections, while negative repulsor vectors are strictly bound by cosine angular limits to prevent inverted gradient explosions.
+11. **Cross-Environment Modal Safety & Zero Window.Prompt Reliance**: Client dialog interactions (e.g. saving custom aesthetic presets, setting profiles) strictly avoid blocking synchronous browser primitives (`window.prompt`, `window.alert`, `window.confirm`), implementing custom in-app glassmorphic modal controllers (`renderSavePresetModal`) that operate identically across standard web browsers, packaged Linux AppImages, and Windows portable executables.
+12. **Safe Mode Feed Protection & Multi-Centroid Latent Projection**: The recommendation pipeline guarantees mathematical resolution for seedless queries (zero positive/negative anime seeds) by dynamically deriving candidate dot products directly from encoded CLIP and MiniLM text projections. Safe Mode filters out explicit adult media from public views by default while preserving full catalog integrity and mathematical vector alignment.
 
 ---
 
