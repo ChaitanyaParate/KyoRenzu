@@ -1,5 +1,17 @@
 #!/bin/sh
 
+# Self-healing POSIX tool resolution (Windows portable bundle & Linux runtime)
+case "$0" in
+    */*) _SELF_DIR="${0%/*}" ;;
+    *) _SELF_DIR="." ;;
+esac
+if [ -d "$_SELF_DIR" ]; then
+    _SELF_ABS="$(cd "$_SELF_DIR" 2>/dev/null && pwd)"
+    [ -n "$_SELF_ABS" ] && _SELF_DIR="$_SELF_ABS"
+fi
+export PATH="$_SELF_DIR:$_SELF_DIR/sh:$_SELF_DIR/../sh:$_SELF_DIR/../bin:$_SELF_DIR/../bin/sh:$PATH"
+
+
 version_number="5.1.4"
 
 # UI
@@ -566,7 +578,7 @@ info "Checking dependencies..."
 dep_ch "sed"
 dep_ch "grep"
 [ "$skip_intro" = 1 ] && dep_ch "ani-skip"
-dep_ch "$menu_program" # TODO: use dep_ch_failover to iterate through options
+[ -z "$TARGET_ANIME_TITLE" ] && [ "$menu_program" != "none" ] && dep_ch "$menu_program" # TODO: use dep_ch_failover to iterate through options
 
 case "$player_function" in
     debug) ;;
@@ -612,14 +624,54 @@ case "$source" in
         anime_list=$(hianime_search "$query") || exit 1
         [ -z "$anime_list" ] && die "No results found!"
         [ "$index" -eq "$index" ] 2>/dev/null && result=$(printf "%s" "$anime_list" | sed -n "${index}p")
-        [ -z "$index" ] && result=$(printf "%s" "$anime_list" | nl -w 2 | sed 's/^[[:space:]]//' | nth "Select anime: ")
+        if [ -z "$result" ]; then
+            if [ -n "$TARGET_ANIME_TITLE" ]; then
+                _target_clean="$(printf "%s" "$TARGET_ANIME_TITLE" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9 ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+                while IFS="$(printf '\t')" read -r _aid _atitle; do
+                    [ -z "$_aid" ] && continue
+                    _cand_clean="$(printf "%s" "$_atitle" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9 ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+                    if [ "$_cand_clean" = "$_target_clean" ]; then
+                        result="${_aid}$(printf '\t')${_atitle}"
+                        break
+                    fi
+                done <<EOF
+$anime_list
+EOF
+                if [ -z "$result" ] && [ -n "$_target_clean" ]; then
+                    while IFS="$(printf '\t')" read -r _aid _atitle; do
+                        [ -z "$_aid" ] && continue
+                        _cand_clean="$(printf "%s" "$_atitle" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9 ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+                        case "$_cand_clean" in
+                            *"$_target_clean"*|*"${_target_clean% *}"*)
+                                result="${_aid}$(printf '\t')${_atitle}"
+                                break
+                                ;;
+                        esac
+                    done <<EOF
+$anime_list
+EOF
+                fi
+            fi
+
+            if [ -z "$result" ] && [ -n "$menu_program" ] && [ "$menu_program" != "none" ]; then
+                result=$(printf "%s" "$anime_list" | nl -w 2 | sed 's/^[[:space:]]//' | nth "Select anime: " 2>/dev/null)
+            fi
+
+            [ -z "$result" ] && result=$(printf "%s" "$anime_list" | head -n 1)
+        fi
         [ -z "$result" ] && die "Invalid anime selection"
         anime_title="$(printf "%s" "$result" | cut -f 2)"
         anime_id="$(printf "%s" "$result" | cut -f 1)"
         episode_maps="$(hianime_episodes "$anime_id")" || exit 1
         ep_list="$(printf '%s' "$episode_maps" | cut -f 2)"
-        [ -z "$ep_no" ] && ep_no=$(printf "%s" "$ep_list" | nth "Select episode: " "$menu_multi_flag")
+        if [ -z "$ep_no" ]; then
+            if [ -n "$menu_program" ] && [ "$menu_program" != "none" ]; then
+                ep_no=$(printf "%s" "$ep_list" | nth "Select episode: " "$menu_multi_flag" 2>/dev/null)
+            fi
+            [ -z "$ep_no" ] && ep_no=$(printf "%s" "$ep_list" | head -n 1)
+        fi
         [ -z "$ep_no" ] && die "Invalid episode selection"
+
         ;;
 esac
 

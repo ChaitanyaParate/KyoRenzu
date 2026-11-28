@@ -53,16 +53,20 @@ if not exist "bin\mpv.exe" (
     python -c "import urllib.request, subprocess, os; url='https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261021/mpv-x86_64-20261021-git-e471496c56.7z'; req=urllib.request.Request(url, headers={'User-Agent':'Mozilla/5.0'}); open('mpv.7z','wb').write(urllib.request.urlopen(req).read()); subprocess.run(['tar','-xf','mpv.7z','-C','bin'], check=True); os.remove('mpv.7z')"
 )
 
-REM 2.6 Ensure Standalone POSIX Shell Runtime is present in bin/sh/
-if not exist "bin\sh\bash.exe" (
-    echo [2.6/5] Configuring standalone POSIX shell runtime in bin\sh...
-    if not exist "bin\sh" mkdir bin\sh
-    if exist "C:\Program Files\Git\usr\bin\bash.exe" (
-        for %%F in (bash.exe sh.exe sed.exe grep.exe awk.exe gawk.exe cat.exe cut.exe tr.exe head.exe tail.exe wc.exe printf.exe find.exe sort.exe uniq.exe nl.exe which.exe uname.exe mkdir.exe msys-2.0.dll msys-pcre2-8-0.dll msys-intl-8.dll msys-iconv-2.dll msys-gcc_s-seh-1.dll msys-readline8.dll msys-ncursesw6.dll msys-crypto-3.dll msys-ssl-3.dll msys-z.dll msys-zstd-1.dll msys-gmp-10.dll msys-mpfr-6.dll msys-psl-5.dll msys-idn2-0.dll msys-unistring-5.dll) do (
-            if exist "C:\Program Files\Git\usr\bin\%%F" copy /y "C:\Program Files\Git\usr\bin\%%F" "bin\sh\" >nul
+REM 2.6 Ensure Standalone POSIX Shell Runtime is present in bin/ and bin/sh/
+echo [2.6/5] Configuring standalone POSIX shell runtime in bin\sh...
+if not exist "bin\sh" mkdir bin\sh
+if exist "C:\Program Files\Git\usr\bin\bash.exe" (
+    for %%F in (bash.exe sh.exe sed.exe grep.exe awk.exe gawk.exe cat.exe cut.exe tr.exe head.exe tail.exe wc.exe printf.exe find.exe sort.exe uniq.exe nl.exe which.exe uname.exe mkdir.exe base64.exe od.exe tput.exe rm.exe date.exe sleep.exe msys-2.0.dll msys-pcre-1.dll msys-pcre2-8-0.dll msys-intl-8.dll msys-iconv-2.dll msys-gcc_s-seh-1.dll msys-readline8.dll msys-ncursesw6.dll msys-crypto-3.dll msys-ssl-3.dll msys-z.dll msys-zstd-1.dll msys-gmp-10.dll msys-mpfr-6.dll msys-psl-5.dll msys-idn2-0.dll msys-unistring-5.dll) do (
+        if exist "C:\Program Files\Git\usr\bin\%%F" (
+            if not exist "bin\sh\%%F" copy /y "C:\Program Files\Git\usr\bin\%%F" "bin\sh\" >nul
+            if not exist "bin\%%F" copy /y "C:\Program Files\Git\usr\bin\%%F" "bin\" >nul
         )
     )
-    if exist "C:\Windows\System32\curl.exe" copy /y "C:\Windows\System32\curl.exe" "bin\sh\" >nul
+)
+if exist "C:\Windows\System32\curl.exe" (
+    if not exist "bin\sh\curl.exe" copy /y "C:\Windows\System32\curl.exe" "bin\sh\" >nul
+    if not exist "bin\curl.exe" copy /y "C:\Windows\System32\curl.exe" "bin\" >nul
 )
 
 REM 3. Build React Frontend (Vite)

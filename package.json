@@ -20,13 +20,37 @@
     },
     "files": [
       "main.js",
+      "preload.js",
       "package.json",
       "logo.png",
       "web/dist/**/*"
     ],
     "linux": {
       "target": ["AppImage"],
-      "icon": "logo.png"
+      "icon": "logo.png",
+      "category": "AudioVideo",
+      "extraResources": [
+        {
+          "from": "dist/api/api",
+          "to": "api/api"
+        },
+        {
+          "from": "embedding_index.json",
+          "to": "embedding_index.json"
+        },
+        {
+          "from": "synopsis_index.json",
+          "to": "synopsis_index.json"
+        },
+        {
+          "from": "auto_selector.py",
+          "to": "auto_selector.py"
+        },
+        {
+          "from": "ani-cli-master",
+          "to": "ani-cli-master"
+        }
+      ]
     },
     "win": {
       "target": [
@@ -35,37 +59,37 @@
           "arch": ["x64"]
         }
       ],
-      "signAndEditExecutable": false
+      "signAndEditExecutable": false,
+      "extraResources": [
+        {
+          "from": "dist/api/api.exe",
+          "to": "api/api.exe"
+        },
+        {
+          "from": "bin",
+          "to": "bin"
+        },
+        {
+          "from": "embedding_index.json",
+          "to": "embedding_index.json"
+        },
+        {
+          "from": "synopsis_index.json",
+          "to": "synopsis_index.json"
+        },
+        {
+          "from": "auto_selector.py",
+          "to": "auto_selector.py"
+        },
+        {
+          "from": "ani-cli-master",
+          "to": "ani-cli-master"
+        }
+      ]
     },
     "portable": {
       "artifactName": "${productName}-${version}.${ext}"
-    },
-    "extraResources": [
-      {
-        "from": "dist/api",
-        "to": "api"
-      },
-      {
-        "from": "bin",
-        "to": "bin"
-      },
-      {
-        "from": "embedding_index.json",
-        "to": "embedding_index.json"
-      },
-      {
-        "from": "synopsis_index.json",
-        "to": "synopsis_index.json"
-      },
-      {
-        "from": "auto_selector.py",
-        "to": "auto_selector.py"
-      },
-      {
-        "from": "ani-cli-master",
-        "to": "ani-cli-master"
-      }
-    ]
+    }
   },
   "devDependencies": {
     "concurrently": "^10.0.5",

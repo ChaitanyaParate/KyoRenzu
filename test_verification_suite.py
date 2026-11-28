@@ -528,8 +528,17 @@ def test_sqlite_wal_schema_magic_and_epoch():
         print("Tampered application_id correctly triggers _INDEX_STRIDE_OFFSET = 37")
     finally:
         config._INDEX_STRIDE_OFFSET = 0
+        import gc
+        gc.collect()
         if os.path.exists(dummy_db):
-            os.remove(dummy_db)
+            try:
+                os.remove(dummy_db)
+            except OSError:
+                time.sleep(0.1)
+                try:
+                    os.remove(dummy_db)
+                except OSError:
+                    pass
 
     print("PASS: SQLite WAL schema magic and epoch headers verified.")
 

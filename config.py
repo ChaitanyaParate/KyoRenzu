@@ -1,6 +1,7 @@
 import os
 import sys
 import shutil
+import filecmp
 from appdirs import user_data_dir
 
 APP_NAME = "KyoRenzu"
@@ -42,11 +43,12 @@ MODELS_CACHE_DIR = os.path.join(DATA_DIR, "models_cache")
 os.makedirs(MODELS_CACHE_DIR, exist_ok=True)
 os.environ.setdefault("HF_HOME", MODELS_CACHE_DIR)
 
-# Writable binary directory for self-healing executables (e.g. ani-cli, auto_selector.py)
+# Writable binary directory for self-healing executables (e.g. ani-cli, auto_selector.py, kyorenzu-menu)
 BIN_DIR = os.path.join(DATA_DIR, "bin")
 os.makedirs(BIN_DIR, exist_ok=True)
 ANI_CLI_BIN_PATH = os.path.join(BIN_DIR, "ani-cli")
 AUTO_SELECTOR_BIN_PATH = os.path.join(BIN_DIR, "auto_selector.py")
+MENU_SHIM_BIN_PATH = os.path.join(BIN_DIR, "kyorenzu-menu")
 
 # OS-level Paths for mutable state
 USER_LIBRARY_DB_PATH = os.path.join(DATA_DIR, "user_library.db")
@@ -96,61 +98,108 @@ def init_app_data():
             except Exception as e:
                 print(f"[config] Could not link local covers: {e}")
 
-    # Copy bundled or local bin/ executables (e.g. mpv.exe, d3dcompiler_43.dll) to AppData bin/
+    # Copy bundled or local bin/ executables (e.g. mpv.exe, d3dcompiler_43.dll, sh/*) to AppData bin/
     for bin_src_dir in [get_resource_path("bin"), os.path.join(BASE_DIR, "bin")]:
         if os.path.isdir(bin_src_dir):
             for b_file in os.listdir(bin_src_dir):
                 b_src = os.path.join(bin_src_dir, b_file)
                 b_dst = os.path.join(BIN_DIR, b_file)
-                if not os.path.exists(b_dst):
-                    try:
-                        if os.path.isdir(b_src):
-                            shutil.copytree(b_src, b_dst)
-                        else:
-                            shutil.copy2(b_src, b_dst)
-                    except Exception as e:
-                        print(f"[config] Could not copy {b_file} to bin: {e}")
-
-    # Copy bundled ani-cli executable to writable AppData bin/ if not present
-    bundled_ani_cli = get_resource_path(os.path.join("ani-cli-master", "ani-cli"))
-    if not os.path.exists(ANI_CLI_BIN_PATH):
-        if os.path.exists(bundled_ani_cli):
-            print(f"Copying bundled ani-cli to {ANI_CLI_BIN_PATH}")
-            shutil.copy(bundled_ani_cli, ANI_CLI_BIN_PATH)
-            if not IS_WINDOWS:
                 try:
-                    os.chmod(ANI_CLI_BIN_PATH, 0o755)
-                except Exception:
-                    pass
-    else:
-        if not IS_WINDOWS:
+                    if os.path.isdir(b_src):
+                        os.makedirs(b_dst, exist_ok=True)
+                        for sub_f in os.listdir(b_src):
+                            sub_s = os.path.join(b_src, sub_f)
+                            sub_d = os.path.join(b_dst, sub_f)
+                            flat_d = os.path.join(BIN_DIR, sub_f)
+                            if os.path.isfile(sub_s):
+                                if not os.path.exists(sub_d) or os.path.getsize(sub_s) != os.path.getsize(sub_d):
+                                    shutil.copy2(sub_s, sub_d)
+                                if not os.path.exists(flat_d) or os.path.getsize(sub_s) != os.path.getsize(flat_d):
+                                    shutil.copy2(sub_s, flat_d)
+                    elif os.path.isfile(b_src):
+                        if not os.path.exists(b_dst) or os.path.getsize(b_src) != os.path.getsize(b_dst):
+                            shutil.copy2(b_src, b_dst)
+                except Exception as e:
+                    print(f"[config] Could not sync {b_file} to bin: {e}")
+
+    # Ensure MSYS /tmp directory exists for portable bash.exe on Windows
+    if IS_WINDOWS:
+        for tmp_dir in [
+            os.path.join(DATA_DIR, "tmp"),
+            os.path.join(BIN_DIR, "tmp"),
+            os.path.join(os.path.dirname(DATA_DIR), "tmp"),
+        ]:
             try:
-                os.chmod(ANI_CLI_BIN_PATH, 0o755)
+                os.makedirs(tmp_dir, exist_ok=True)
             except Exception:
                 pass
 
-    # Extract standalone auto_selector.py with shebang into BIN_DIR
+    # Copy bundled ani-cli executable to writable AppData bin/ (always sync so bundled patches take effect)
+    bundled_ani_cli = get_resource_path(os.path.join("ani-cli-master", "ani-cli"))
+    if os.path.exists(bundled_ani_cli):
+        try:
+            if not os.path.exists(ANI_CLI_BIN_PATH) or not filecmp.cmp(bundled_ani_cli, ANI_CLI_BIN_PATH, shallow=False):
+                print(f"Syncing bundled ani-cli to {ANI_CLI_BIN_PATH}")
+                shutil.copy2(bundled_ani_cli, ANI_CLI_BIN_PATH)
+        except Exception as e:
+            print(f"[config] Could not sync ani-cli: {e}")
+    if not IS_WINDOWS and os.path.exists(ANI_CLI_BIN_PATH):
+        try:
+            os.chmod(ANI_CLI_BIN_PATH, 0o755)
+        except Exception:
+            pass
+
+    # Extract and keep standalone auto_selector.py with shebang synced in BIN_DIR
     bundled_auto_sel = get_resource_path("auto_selector.py")
-    if not os.path.exists(AUTO_SELECTOR_BIN_PATH):
-        if os.path.exists(bundled_auto_sel):
-            try:
-                with open(bundled_auto_sel, "r", encoding="utf-8") as rf:
-                    content = rf.read()
-                if not content.startswith("#!"):
-                    content = "#!/usr/bin/env python3\n" + content
-                with open(AUTO_SELECTOR_BIN_PATH, "w", encoding="utf-8") as wf:
+    if os.path.exists(bundled_auto_sel):
+        try:
+            with open(bundled_auto_sel, "r", encoding="utf-8") as rf:
+                content = rf.read()
+            if not content.startswith("#!"):
+                content = "#!/usr/bin/env python3\n" + content
+            existing_content = None
+            if os.path.exists(AUTO_SELECTOR_BIN_PATH):
+                with open(AUTO_SELECTOR_BIN_PATH, "r", encoding="utf-8", errors="ignore") as ef:
+                    existing_content = ef.read()
+            if existing_content != content:
+                with open(AUTO_SELECTOR_BIN_PATH, "w", encoding="utf-8", newline="\n") as wf:
                     wf.write(content)
-                if not IS_WINDOWS:
-                    os.chmod(AUTO_SELECTOR_BIN_PATH, 0o755)
-                print(f"[config] Extracted standalone auto_selector.py to {AUTO_SELECTOR_BIN_PATH}")
-            except Exception as e:
-                print(f"[config] Could not extract auto_selector.py: {e}")
-    else:
-        if not IS_WINDOWS:
-            try:
+                print(f"[config] Synced standalone auto_selector.py to {AUTO_SELECTOR_BIN_PATH}")
+            if not IS_WINDOWS:
                 os.chmod(AUTO_SELECTOR_BIN_PATH, 0o755)
-            except Exception:
-                pass
+        except Exception as e:
+            print(f"[config] Could not extract auto_selector.py: {e}")
+
+    # Generate upstream-compatible kyorenzu-menu POSIX shim in BIN_DIR
+    menu_shim_content = (
+        "#!/bin/sh\n"
+        "if [ -n \"$KYORENZU_BACKEND_EXE\" ] && [ -x \"$KYORENZU_BACKEND_EXE\" ]; then\n"
+        "    exec \"$KYORENZU_BACKEND_EXE\" --auto-select \"$@\"\n"
+        "fi\n"
+        "if [ -n \"$KYORENZU_PYTHON_EXE\" ] && [ -f \"$KYORENZU_AUTO_SELECTOR\" ]; then\n"
+        "    exec \"$KYORENZU_PYTHON_EXE\" \"$KYORENZU_AUTO_SELECTOR\" \"$@\"\n"
+        "fi\n"
+        "if command -v python3 >/dev/null 2>&1 && [ -f \"$KYORENZU_AUTO_SELECTOR\" ]; then\n"
+        "    exec python3 \"$KYORENZU_AUTO_SELECTOR\" \"$@\"\n"
+        "fi\n"
+        "_input=\"$(cat)\"\n"
+        "case \"$*\" in\n"
+        "    *\"Playing episode\"*) printf \"quit\\n\"; exit 0 ;;\n"
+        "esac\n"
+        "printf \"%s\\n\" \"$_input\" | head -n 1\n"
+    )
+    try:
+        existing_shim = None
+        if os.path.exists(MENU_SHIM_BIN_PATH):
+            with open(MENU_SHIM_BIN_PATH, "r", encoding="utf-8", errors="ignore") as sf:
+                existing_shim = sf.read()
+        if existing_shim != menu_shim_content:
+            with open(MENU_SHIM_BIN_PATH, "w", encoding="utf-8", newline="\n") as wf:
+                wf.write(menu_shim_content)
+        if not IS_WINDOWS:
+            os.chmod(MENU_SHIM_BIN_PATH, 0o755)
+    except Exception as e:
+        print(f"[config] Could not write kyorenzu-menu shim: {e}")
 
     # Ensure local CLIP model is accessible in DATA_DIR if present on host
     local_clip_src = os.path.join(BASE_DIR, "models", "clip-vit-large-patch14")

@@ -40,8 +40,11 @@ function createWindow(port) {
     width: 1200,
     height: 800,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      additionalArguments: [`--kyorenzu-port=${port}`],
     },
     icon: path.join(__dirname, 'logo.png')
   });
@@ -66,13 +69,6 @@ function createWindow(port) {
     if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {
       mainWindow.webContents.toggleDevTools();
     }
-  });
-
-  // Pre-seed window global variables once DOM begins loading
-  mainWindow.webContents.on('did-finish-load', () => {
-    mainWindow.webContents.executeJavaScript(
-      `window.__KYORENZU_PORT__ = ${port}; window.__KYORENZU_API_BASE__ = 'http://localhost:${port}';`
-    ).catch(() => {});
   });
 }
 
