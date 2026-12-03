@@ -920,7 +920,7 @@ KyōRenzu on Windows is packaged as a single, self-contained portable executable
 - **Zero Installation**: Does not require an installer, Python, Git for Windows, or admin rights.
 - **Zero WSL Dependency**: Runs 100% natively on Windows without requiring Windows Subsystem for Linux (WSL) or CPU virtualization.
 
-📥 **[Download KyoRenzu 1.0.0 Windows Portable .exe (Google Drive)](https://drive.google.com/file/d/1jZj3zErmLrjbsNGwDIk8lA-Mddh3kaZJ/view?usp=sharing)**
+📥 **[Download KyoRenzu 1.0.0 Windows Portable .exe (Google Drive)](https://drive.google.com/file/d/1t8IdypsmyM74j0bjyOQ3fJxx3ezjOlzq/view?usp=sharing)**
 
 ```text
 1. Download and double-click KyoRenzu-1.0.0.exe
@@ -936,7 +936,7 @@ Distributed as a self-contained portable AppImage. On first execution, it automa
 - **Display Server Support**: Supports both native Wayland and X11 sessions via Chromium Ozone Auto.
 - **Hardware-Agnostic**: CPU-only PyTorch runtimes guarantee zero CUDA driver crashes across Intel, AMD Radeon, and NVIDIA hardware.
 
-📥 **[Download KyoRenzu 1.0.0 AppImage (Google Drive)](https://drive.google.com/file/d/1P2_wQKXdwNkxmsD29nMDtevfGGKQoTYt/view?usp=sharing)**
+📥 **[Download KyoRenzu 1.0.0 AppImage (Google Drive)](https://drive.google.com/file/d/1y30DBVgbrYs2AEDvW1fh2fF_XaIuC7-A/view?usp=sharing)**
 
 ```bash
 # Make binary executable and launch

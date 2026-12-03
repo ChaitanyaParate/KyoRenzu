@@ -1,9 +1,9 @@
 import { useEffect, useMemo } from 'react';
 import {
   CheckSquare, BarChart2, Download, Upload, X, Star, LayoutGrid, List,
-  Check, Image as ImageIcon, Sparkles, Play, Type, Search
+  Check, Image as ImageIcon, Sparkles, Play, Type, Search, Building2, Columns2
 } from 'lucide-react';
-import { API_BASE, fuzzyMatchTitle, resolveMediaUrl, getTasteBadgeTierClass } from '../types';
+import { API_BASE, fuzzyMatchTitle, resolveMediaUrl, getTasteBadgeTierClass, cleanSynopsis } from '../types';
 
 const LIBRARY_STATUS_TABS = ['All', 'Watching', 'On-Hold', 'Planned', 'Dropped', 'Completed'] as const;
 
@@ -20,10 +20,12 @@ interface LibraryViewProps {
   setLibrarySearch: (s: string) => void;
   libraryGenre: string;
   setLibraryGenre: (g: string) => void;
+  libraryStudio: string;
+  setLibraryStudio: (s: string) => void;
   librarySort: string;
   setLibrarySort: (s: string) => void;
-  libraryViewMode: 'list' | 'grid';
-  setLibraryViewMode: (m: 'list' | 'grid') => void;
+  libraryViewMode: 'list' | 'grid' | 'anichart';
+  setLibraryViewMode: (m: 'list' | 'grid' | 'anichart') => void;
   librarySeason: string;
   setLibrarySeason: (s: string) => void;
   libraryYear: string;
@@ -72,6 +74,8 @@ export default function LibraryView({
   setLibrarySearch,
   libraryGenre,
   setLibraryGenre,
+  libraryStudio,
+  setLibraryStudio,
   librarySort,
   setLibrarySort,
   libraryViewMode,
@@ -141,6 +145,18 @@ export default function LibraryView({
     });
   }, [userLibrary, userLibraryStatusFilter]);
 
+  const availableStudios = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of userLibrary) {
+      const st = (item.studio || '').trim();
+      if (st) counts.set(st, (counts.get(st) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 60)
+      .map(([studio]) => studio);
+  }, [userLibrary]);
+
   const filteredAndSorted = useMemo(() => {
     return tabItems
       .filter(item => !libraryFavoritesOnly || item.is_favorite === 1)
@@ -150,10 +166,12 @@ export default function LibraryView({
         const matchTitle = fuzzyMatchTitle(q, item.title, item.title_english, item.title_japanese, item.anime_title);
         const matchGenre = item.genres && item.genres.toLowerCase().includes(q);
         const matchNotes = item.notes && item.notes.toLowerCase().includes(q);
+        const matchStudio = item.studio && item.studio.toLowerCase().includes(q);
         const matchId = String(item.mal_id || '') === q;
-        return matchTitle || matchGenre || matchNotes || matchId;
+        return matchTitle || matchGenre || matchNotes || matchStudio || matchId;
       })
       .filter(item => !libraryGenre || (item.genres && item.genres.includes(libraryGenre)))
+      .filter(item => !libraryStudio || (item.studio && item.studio.toLowerCase().includes(libraryStudio.toLowerCase())))
       .filter(item => !librarySeason || (item.season && item.season === librarySeason))
       .filter(item => !libraryYear || (item.year && item.year.toString() === libraryYear))
       .filter(item => {
@@ -185,6 +203,7 @@ export default function LibraryView({
     libraryFavoritesOnly,
     librarySearch,
     libraryGenre,
+    libraryStudio,
     librarySeason,
     libraryYear,
     libraryScore,
@@ -232,6 +251,7 @@ export default function LibraryView({
     setLibrarySearch('');
     setLibraryFavoritesOnly(false);
     setLibraryGenre('');
+    setLibraryStudio('');
     setLibrarySeason('');
     setLibraryYear('');
     setLibraryScore('');
@@ -260,6 +280,13 @@ export default function LibraryView({
       id: 'genre',
       label: `Genre: ${libraryGenre}`,
       onRemove: () => { setLibraryGenre(''); setLibraryPage(1); },
+    });
+  }
+  if (libraryStudio) {
+    activeFilterChips.push({
+      id: 'studio',
+      label: `Studio: ${libraryStudio}`,
+      onRemove: () => { setLibraryStudio(''); setLibraryPage(1); },
     });
   }
   if (librarySeason) {
@@ -555,6 +582,23 @@ export default function LibraryView({
           <option value="Thriller">Thriller</option>
         </select>
 
+        {availableStudios.length > 0 && (
+          <select
+            className="filter-select"
+            value={libraryStudio}
+            onChange={e => {
+              setLibraryStudio(e.target.value);
+              setLibraryPage(1);
+            }}
+            title="Filter by animation studio"
+          >
+            <option value="">All Studios</option>
+            {availableStudios.map(st => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </select>
+        )}
+
         <select
           className="filter-select"
           value={librarySeason}
@@ -634,6 +678,7 @@ export default function LibraryView({
         <div className="view-toggle">
           <button className={`view-toggle-btn ${libraryViewMode === 'grid' ? 'active' : ''}`} onClick={() => setLibraryViewMode('grid')} title="Grid View"><LayoutGrid size={16} /></button>
           <button className={`view-toggle-btn ${libraryViewMode === 'list' ? 'active' : ''}`} onClick={() => setLibraryViewMode('list')} title="List View"><List size={16} /></button>
+          <button className={`view-toggle-btn ${libraryViewMode === 'anichart' ? 'active' : ''}`} onClick={() => setLibraryViewMode('anichart')} title="Detailed AniChart View"><Columns2 size={16} /></button>
         </div>
       </div>
 
@@ -678,15 +723,114 @@ export default function LibraryView({
         <div className="loader-container"><div className="spinner"></div></div>
       ) : (
         <>
-          <div className={libraryViewMode === 'list' ? 'library-list' : 'anime-grid'} style={libraryViewMode === 'grid' ? { padding: '16px' } : {}}>
+          <div className={libraryViewMode === 'list' ? 'library-list' : libraryViewMode === 'anichart' ? 'anichart-grid' : 'anime-grid'} style={libraryViewMode === 'grid' ? { padding: '16px' } : {}}>
             {pagedItems.map((item, idx) => {
               const totalEps = (item.total_episodes && item.total_episodes > 0) ? item.total_episodes : null;
               const isCompleted = item.status === 'Completed' || (totalEps !== null && (item.episodes_watched || 0) >= totalEps);
               const nextEp = totalEps
                 ? Math.min(Math.max(1, (item.episodes_watched || 0) + 1), totalEps)
                 : Math.max(1, (item.episodes_watched || 0) + 1);
+              const progressPct = totalEps ? Math.min(100, Math.round(((item.episodes_watched || 0) / totalEps) * 100)) : 0;
               const isSelected = selectedMalIds.includes(item.mal_id);
-              if (libraryViewMode === 'list') {
+              if (libraryViewMode === 'anichart') {
+                return (
+                  <div
+                    key={item.mal_id || idx}
+                    className={`anichart-card ${isSelected ? 'selected' : ''}`}
+                    onClick={() => {
+                      if (isBatchMode) {
+                        setSelectedMalIds(prev => prev.includes(item.mal_id) ? prev.filter(id => id !== item.mal_id) : [...prev, item.mal_id]);
+                      } else {
+                        onSelectAnime(item);
+                      }
+                    }}
+                  >
+                    <div className="anichart-poster">
+                      {isBatchMode && (
+                        <div
+                          className={`library-card-checkbox ${isSelected ? 'selected' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedMalIds(prev => prev.includes(item.mal_id) ? prev.filter(id => id !== item.mal_id) : [...prev, item.mal_id]);
+                          }}
+                        >
+                          {isSelected && <Check size={14} color="white" />}
+                        </div>
+                      )}
+                      {item.cover_url ? (
+                        <img src={resolveMediaUrl(item.cover_url)} alt={item.title} loading="lazy" />
+                      ) : (
+                        <div className="anime-card-placeholder" style={{ height: '100%' }}>
+                          <ImageIcon size={28} opacity={0.35} />
+                        </div>
+                      )}
+                      {totalEps && (item.episodes_watched || 0) > 0 && (
+                        <div className="card-progress-track">
+                          <div className="card-progress-fill" style={{ width: `${progressPct}%` }} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="anichart-body">
+                      <div className="anichart-header">
+                        <h3 className="anichart-title" title={item.title}>{item.title}</h3>
+                        <button
+                          className={`library-fav-btn ${item.is_favorite ? 'favorited' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleFavorite(item.mal_id, item.is_favorite || 0);
+                          }}
+                          title={item.is_favorite ? 'Remove from favorites' : 'Mark as favorite'}
+                        >
+                          <Star size={13} fill={item.is_favorite ? '#FF2D95' : 'none'} color={item.is_favorite ? '#FF2D95' : 'currentColor'} />
+                        </button>
+                      </div>
+                      <div className="anichart-submeta">
+                        {item.studio && (
+                          <span className="anichart-studio"><Building2 size={12} /> {item.studio}</span>
+                        )}
+                        <span>{item.status}</span>
+                        <span>• {item.episodes_watched || 0} / {totalEps || '?'} EP</span>
+                        {item.score > 0 && <span style={{ color: 'var(--accent-primary)', fontWeight: 700 }}>★ {item.score}</span>}
+                        {item.taste_match_pct !== undefined && item.taste_match_pct > 0 && (
+                          <span className={`taste-badge ${getTasteBadgeTierClass(item.taste_match_pct)}`}>
+                            <Sparkles size={10} /> {item.taste_match_pct}%
+                          </span>
+                        )}
+                      </div>
+                      <p className="anichart-synopsis">{cleanSynopsis(item.synopsis)}</p>
+                      {item.genres && (
+                        <div className="anichart-genres">
+                          {item.genres.split(',').slice(0, 4).map((g: string, gi: number) => (
+                            <span key={gi} className="anichart-genre-pill">{g.trim()}</span>
+                          ))}
+                        </div>
+                      )}
+                      <div className="anichart-footer">
+                        <button
+                          className="library-play-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPlayEpisode(item.title, item.title_original || null, nextEp, item.mal_id);
+                          }}
+                        >
+                          <Play size={11} fill="currentColor" /> Play Ep {nextEp}
+                        </button>
+                        {item.status === 'Watching' && (
+                          <button
+                            className="cw-plus-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onQuickAddEpisode(item.mal_id, item.episodes_watched || 0, item.total_episodes);
+                            }}
+                          >
+                            +1 Ep
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              } else if (libraryViewMode === 'list') {
                 return (
                   <div
                     key={item.mal_id || idx}
@@ -891,6 +1035,11 @@ export default function LibraryView({
                           <Play size={24} fill="white" color="white" />
                         </div>
                       </div>
+                      {totalEps && (item.episodes_watched || 0) > 0 && (
+                        <div className="card-progress-track">
+                          <div className="card-progress-fill" style={{ width: `${progressPct}%` }} />
+                        </div>
+                      )}
                     </div>
                     <div className="card-info">
                       <h3 className="card-title" title={item.title}>{item.title}</h3>

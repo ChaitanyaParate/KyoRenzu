@@ -285,12 +285,14 @@ def _compute_recommendations_sync(req: RecommendRequest):
                 )
 
                 c = conn.cursor()
-                c.execute("SELECT aired_from, episodes FROM anime WHERE mal_id = ?", (r.mal_id,))
+                c.execute("SELECT aired_from, episodes, studio, synopsis FROM anime WHERE mal_id = ?", (r.mal_id,))
                 row = c.fetchone()
                 year = None
                 episodes = None
+                studio = None
+                synopsis = None
                 if row:
-                    aired_from, eps = row
+                    aired_from, eps, studio, synopsis = row
                     if aired_from:
                         year = aired_from[:4]
                     episodes = eps
@@ -304,6 +306,8 @@ def _compute_recommendations_sync(req: RecommendRequest):
                         "score": r.score,
                         "members": r.members,
                         "genres": r.genres,
+                        "studio": studio,
+                        "synopsis": synopsis,
                         "similarity": r.similarity,
                         "visual_similarity": getattr(r, "visual_similarity", r.similarity),
                         "plot_similarity": r.plot_similarity,
@@ -976,6 +980,28 @@ def _fuzzy_match_worker(
     return matched_ids
 
 
+@router.get("/api/studios")
+def get_top_studios(limit: int = 80):
+    """Return top animation studios ordered by catalog count for search filtering."""
+    try:
+        safe_limit = max(1, min(limit, 200))
+        with get_db_connection(ANIME_DATA_DB_PATH) as conn:
+            rows = conn.execute(
+                """
+                SELECT studio, COUNT(*) as cnt
+                FROM anime
+                WHERE studio IS NOT NULL AND TRIM(studio) != ''
+                GROUP BY studio
+                ORDER BY cnt DESC
+                LIMIT ?
+                """,
+                (safe_limit,),
+            ).fetchall()
+        return {"status": "success", "studios": [r[0] for r in rows]}
+    except Exception as e:
+        return {"status": "error", "studios": [], "detail": str(e)}
+
+
 @router.get("/api/search")
 async def search_anime(
     q: Optional[str] = None,
@@ -984,6 +1010,7 @@ async def search_anime(
     year: Optional[int] = None,
     status: Optional[str] = None,
     format: Optional[str] = None,
+    studio: Optional[str] = None,
     sort: Optional[str] = "trending",
     nsfw: bool = False,
     page: int = 1,
@@ -1038,6 +1065,10 @@ async def search_anime(
             elif format.upper() == "MOVIE" or format.upper() == "OVA":
                 query += " AND episodes = 1"
 
+        if studio:
+            query += " AND studio LIKE ?"
+            params.append(f"%{studio.strip()}%")
+
         if q and fuzzy_order:
             query += f" ORDER BY {fuzzy_order} ASC"
         elif sort == "popularity":
@@ -1085,6 +1116,7 @@ async def search_anime(
                         "season": r["season"],
                         "episodes": r["episodes"],
                         "status": r["status"],
+                        "studio": r["studio"],
                         "cover_url": cover_url,
                         "theme_url": theme_url,
                     }

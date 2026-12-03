@@ -1,5 +1,6 @@
-import { Type, Search, Hash, CalendarRange, Tv, MonitorPlay, ArrowDownWideNarrow, Filter, FilterX, X, Image as ImageIcon, Star, Play } from 'lucide-react';
-import { resolveMediaUrl } from '../types';
+import { useState, useEffect } from 'react';
+import { Type, Search, Hash, CalendarRange, Tv, MonitorPlay, ArrowDownWideNarrow, Filter, FilterX, X, Image as ImageIcon, Star, Play, Building2, LayoutGrid, Columns2 } from 'lucide-react';
+import { API_BASE, resolveMediaUrl, cleanSynopsis } from '../types';
 import type { AnimeRecommendation } from '../types';
 
 interface SearchViewProps {
@@ -15,6 +16,8 @@ interface SearchViewProps {
   setSearchFormat: (f: string) => void;
   searchStatus: string;
   setSearchStatus: (st: string) => void;
+  searchStudio: string;
+  setSearchStudio: (st: string) => void;
   searchSort: string;
   setSearchSort: (sort: string) => void;
   searchResults: AnimeRecommendation[];
@@ -41,6 +44,8 @@ export default function SearchView({
   setSearchFormat,
   searchStatus,
   setSearchStatus,
+  searchStudio,
+  setSearchStudio,
   searchSort,
   setSearchSort,
   searchResults,
@@ -53,7 +58,21 @@ export default function SearchView({
   onClearSearchDebounce,
   onSelectAnime,
 }: SearchViewProps) {
-  const hasFilters = Boolean(searchGenres.length > 0 || searchSeason || searchYear || searchFormat || searchStatus || searchQuery);
+  const [studiosList, setStudiosList] = useState<string[]>([]);
+  const [viewMode, setViewMode] = useState<'grid' | 'anichart'>('grid');
+
+  useEffect(() => {
+    fetch(`${API_BASE}/api/studios`)
+      .then(res => res.json())
+      .then(data => {
+        if (data?.status === 'success' && Array.isArray(data.studios)) {
+          setStudiosList(data.studios);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const hasFilters = Boolean(searchGenres.length > 0 || searchSeason || searchYear || searchFormat || searchStatus || searchStudio || searchQuery);
 
   return (
     <div className="search-page">
@@ -153,6 +172,19 @@ export default function SearchView({
             </select>
           </div>
 
+          <div className="anikoto-filter-group" style={{ flex: 1, minWidth: '150px' }}>
+            <div className="anikoto-filter-header">
+              <Building2 size={20} />
+              <span>Studio</span>
+            </div>
+            <select className="anikoto-select" value={searchStudio} onChange={e => setSearchStudio(e.target.value)}>
+              <option value="">Any</option>
+              {studiosList.map(st => (
+                <option key={st} value={st}>{st}</option>
+              ))}
+            </select>
+          </div>
+
           <div className="anikoto-filter-group" style={{ flex: 1, minWidth: '140px' }}>
             <div className="anikoto-filter-header">
               <ArrowDownWideNarrow size={20} />
@@ -177,6 +209,7 @@ export default function SearchView({
                 setSearchYear('');
                 setSearchFormat('');
                 setSearchStatus('');
+                setSearchStudio('');
               }}
               title="Reset Filters"
             >
@@ -185,7 +218,7 @@ export default function SearchView({
           </div>
         </div>
 
-        {(searchGenres.length > 0 || searchSeason || searchYear || searchFormat || searchStatus) && (
+        {(searchGenres.length > 0 || searchSeason || searchYear || searchFormat || searchStatus || searchStudio) && (
           <div className="active-badges-container">
             {searchGenres.map(g => (
               <div key={g} className="filter-badge">
@@ -217,42 +250,113 @@ export default function SearchView({
                 <button onClick={() => onRemoveSearchFilter('status')}><X size={14} /></button>
               </div>
             )}
+            {searchStudio && (
+              <div className="filter-badge">
+                <span>Studio: {searchStudio}</span>
+                <button onClick={() => onRemoveSearchFilter('studio')}><X size={14} /></button>
+              </div>
+            )}
           </div>
         )}
       </div>
 
       <div className="search-results-container">
-        {searchResults.length > 0 ? (
+        {searchLoading && searchResults.length === 0 ? (
+          <div className="anime-grid">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <div key={i} className="skeleton-card">
+                <div className="skeleton-poster skeleton-pulse" />
+                <div className="skeleton-line skeleton-pulse" />
+                <div className="skeleton-line short skeleton-pulse" />
+              </div>
+            ))}
+          </div>
+        ) : searchResults.length > 0 ? (
           <>
-            <div className="carousel-container" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '24px', flexWrap: 'wrap' }}>
-              {searchResults.map((anime, idx) => (
-                <div key={idx} className="anime-card" onClick={() => onSelectAnime(anime)} style={{ minWidth: 'unset', width: '100%' }}>
-                  {anime.cover_url ? (
-                    <img src={resolveMediaUrl(anime.cover_url)} alt={anime.title} className="anime-cover" />
-                  ) : (
-                    <div className="anime-cover" style={{ backgroundColor: '#222', display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
-                      <ImageIcon size={48} opacity={0.3} />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                Showing <strong style={{ color: 'var(--text-primary)' }}>{searchResults.length}</strong> catalog matches
+              </span>
+              <div className="view-toggle">
+                <button type="button" className={`view-toggle-btn ${viewMode === 'grid' ? 'active' : ''}`} onClick={() => setViewMode('grid')} title="Grid View">
+                  <LayoutGrid size={15} />
+                </button>
+                <button type="button" className={`view-toggle-btn ${viewMode === 'anichart' ? 'active' : ''}`} onClick={() => setViewMode('anichart')} title="Detailed AniChart View">
+                  <Columns2 size={15} />
+                </button>
+              </div>
+            </div>
+
+            {viewMode === 'anichart' ? (
+              <div className="anichart-grid">
+                {searchResults.map((anime, idx) => (
+                  <div key={anime.mal_id || idx} className="anichart-card" onClick={() => onSelectAnime(anime)}>
+                    <div className="anichart-poster">
+                      {anime.cover_url ? (
+                        <img src={resolveMediaUrl(anime.cover_url)} alt={anime.title} loading="lazy" />
+                      ) : (
+                        <div className="anime-card-placeholder" style={{ height: '100%' }}>
+                          <ImageIcon size={32} opacity={0.3} />
+                        </div>
+                      )}
                     </div>
-                  )}
-                  <div className="poster-hover-details">
-                    <h4 className="hover-title">{anime.title}</h4>
-                    <div className="hover-meta">
-                      <span>{anime.year || '?'}</span>
-                      <span>•</span>
-                      <span>{anime.episodes === 1 ? 'Movie' : (anime.episodes ? `${anime.episodes} EPS` : '? EPS')}</span>
-                    </div>
-                    {anime.score && (
-                      <div style={{ fontSize: '0.85rem', color: '#FF2D95', marginBottom: '16px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <Star size={12} fill="currentColor" /> {anime.score.toFixed(1)} Score
+                    <div className="anichart-body">
+                      <div className="anichart-header">
+                        <h3 className="anichart-title" title={anime.title}>{anime.title}</h3>
+                        {anime.score && (
+                          <span style={{ fontSize: '0.78rem', color: '#FBBF24', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+                            <Star size={12} fill="#FBBF24" color="#FBBF24" /> {anime.score.toFixed(1)}
+                          </span>
+                        )}
                       </div>
-                    )}
-                    <div className="hover-play-btn">
-                      <Play size={24} fill="white" color="white" />
+                      <div className="anichart-submeta">
+                        {anime.studio && <span className="anichart-studio"><Building2 size={12} /> {anime.studio}</span>}
+                        <span>{anime.year || '?'}</span>
+                        <span>• {anime.episodes === 1 ? 'Movie' : (anime.episodes ? `${anime.episodes} EP` : '? EP')}</span>
+                      </div>
+                      <p className="anichart-synopsis">{cleanSynopsis(anime.synopsis)}</p>
+                      {anime.genres && (
+                        <div className="anichart-genres">
+                          {anime.genres.split(',').slice(0, 4).map((g, gi) => (
+                            <span key={gi} className="anichart-genre-pill">{g.trim()}</span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="carousel-container" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '24px', flexWrap: 'wrap' }}>
+                {searchResults.map((anime, idx) => (
+                  <div key={idx} className="anime-card" onClick={() => onSelectAnime(anime)} style={{ minWidth: 'unset', width: '100%' }}>
+                    {anime.cover_url ? (
+                      <img src={resolveMediaUrl(anime.cover_url)} alt={anime.title} className="anime-cover" />
+                    ) : (
+                      <div className="anime-cover" style={{ backgroundColor: '#222', display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
+                        <ImageIcon size={48} opacity={0.3} />
+                      </div>
+                    )}
+                    <div className="poster-hover-details">
+                      <h4 className="hover-title">{anime.title}</h4>
+                      <div className="hover-meta">
+                        <span>{anime.year || '?'}</span>
+                        <span>•</span>
+                        <span>{anime.episodes === 1 ? 'Movie' : (anime.episodes ? `${anime.episodes} EPS` : '? EPS')}</span>
+                      </div>
+                      {anime.score && (
+                        <div style={{ fontSize: '0.85rem', color: '#FF2D95', marginBottom: '16px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <Star size={12} fill="currentColor" /> {anime.score.toFixed(1)} Score
+                        </div>
+                      )}
+                      <div className="hover-play-btn">
+                        <Play size={24} fill="white" color="white" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             {hasMoreSearch && (
               <button
                 className="load-more-btn"

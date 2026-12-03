@@ -1,4 +1,5 @@
-import { Compass, Dices, Star, Sparkles, Library, Tags, BookOpen, Music, CalendarRange, Filter, Sliders, FilterX, RefreshCw, Image as ImageIcon, Type, Play, Plus, Target, X } from 'lucide-react';
+import { useState } from 'react';
+import { Compass, Dices, Star, Sparkles, Library, Tags, BookOpen, Music, CalendarRange, Filter, Sliders, FilterX, RefreshCw, Image as ImageIcon, Type, Play, Plus, Target, X, LayoutGrid, Columns2, Building2 } from 'lucide-react';
 import {
   GENRE_CHIPS,
   PLOT_CHIPS,
@@ -6,6 +7,7 @@ import {
   CURATED_AESTHETICS,
   resolveMediaUrl,
   getTasteBadgeTierClass,
+  cleanSynopsis,
 } from '../types';
 import type { AnimeRecommendation, CustomPreset } from '../types';
 
@@ -156,6 +158,8 @@ export default function DiscoverView({
   setPresetNameInput,
   onConfirmSavePreset,
 }: DiscoverViewProps) {
+  const [viewMode, setViewMode] = useState<'grid' | 'anichart'>('grid');
+
   return (
     <>
       <div className="page-header" style={{ marginBottom: '16px' }}>
@@ -765,14 +769,24 @@ export default function DiscoverView({
             <h2 className="section-title" style={{ margin: 0 }}>
               <Sparkles size={20} color="var(--accent-primary)" /> Synthesized Recommendations ({results.length})
             </h2>
-            <button
-              type="button"
-              className="studio-secondary-btn"
-              onClick={() => setResults([])}
-              style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-            >
-              Clear Results
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div className="view-toggle">
+                <button type="button" className={`view-toggle-btn ${viewMode === 'grid' ? 'active' : ''}`} onClick={() => setViewMode('grid')} title="Grid View">
+                  <LayoutGrid size={15} />
+                </button>
+                <button type="button" className={`view-toggle-btn ${viewMode === 'anichart' ? 'active' : ''}`} onClick={() => setViewMode('anichart')} title="Detailed AniChart View">
+                  <Columns2 size={15} />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="studio-secondary-btn"
+                onClick={() => setResults([])}
+                style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+              >
+                Clear Results
+              </button>
+            </div>
           </div>
         )}
 
@@ -782,6 +796,96 @@ export default function DiscoverView({
             <p style={{ marginTop: '16px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
               Synthesizing cross-modal vectors & calculating MMR diversity...
             </p>
+          </div>
+        ) : results.length > 0 && viewMode === 'anichart' ? (
+          <div className="anichart-grid">
+            {results.map((anime, idx) => {
+              const overallPct = Math.round((anime.similarity || 0) * 100);
+              const visPct = Math.round((anime.visual_similarity ?? anime.similarity ?? 0) * 100);
+              const plotPct = anime.plot_similarity != null ? Math.round(anime.plot_similarity * 100) : null;
+              const audioPct = anime.audio_similarity != null ? Math.round(anime.audio_similarity * 100) : null;
+              const tierClass = getTasteBadgeTierClass(overallPct);
+
+              return (
+                <div key={anime.mal_id || idx} className="anichart-card" onClick={() => onSelectAnime(anime)}>
+                  <div className="anichart-poster">
+                    <div className="rank-badge" style={{ position: 'absolute', top: 0, left: 0, background: 'var(--accent-primary)', color: '#ffffff', fontWeight: 'bold', padding: '3px 7px', zIndex: 10, borderBottomRightRadius: '8px', fontSize: '0.8rem' }}>
+                      #{anime.rank || idx + 1}
+                    </div>
+                    <div
+                      className={`taste-match-badge ${tierClass}`}
+                      style={{ position: 'absolute', bottom: '8px', right: '8px', zIndex: 10, padding: '2px 7px', borderRadius: '10px', fontSize: '0.72rem', fontWeight: 800 }}
+                    >
+                      {overallPct}%
+                    </div>
+                    {anime.cover_url ? (
+                      <img src={resolveMediaUrl(anime.cover_url)} alt={anime.title} loading="lazy" />
+                    ) : (
+                      <div className="anime-card-placeholder" style={{ height: '100%' }}><ImageIcon size={28} /></div>
+                    )}
+                  </div>
+                  <div className="anichart-body">
+                    <div className="anichart-header">
+                      <h3 className="anichart-title" title={anime.title}>{anime.title}</h3>
+                      {anime.score && (
+                        <span style={{ fontSize: '0.78rem', color: '#FBBF24', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+                          <Star size={12} fill="#FBBF24" color="#FBBF24" /> {anime.score.toFixed(1)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="anichart-submeta">
+                      {anime.studio && (
+                        <span className="anichart-studio"><Building2 size={12} /> {anime.studio}</span>
+                      )}
+                      <span>{anime.year || '?'}</span>
+                      <span>• {anime.episodes === 1 ? 'Movie' : (anime.episodes ? `${anime.episodes} EP` : '? EP')}</span>
+                    </div>
+                    {anime.match_reason && (
+                      <div className="match-reason-badge" style={{ margin: '2px 0' }}>
+                        <Sparkles size={10} color="var(--accent-primary)" />
+                        <span>{anime.match_reason}</span>
+                      </div>
+                    )}
+                    <p className="anichart-synopsis">{cleanSynopsis(anime.synopsis)}</p>
+                    <div style={{ display: 'flex', gap: '8px', fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                      <span>Vis {visPct}%</span>
+                      {plotPct !== null && <span>• Plot {plotPct}%</span>}
+                      {audioPct !== null && <span>• Audio {audioPct}%</span>}
+                    </div>
+                    {anime.genres && (
+                      <div className="anichart-genres">
+                        {anime.genres.split(',').slice(0, 4).map((g, gi) => (
+                          <span key={gi} className="anichart-genre-pill">{g.trim()}</span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="anichart-footer">
+                      <button
+                        type="button"
+                        className="card-quick-action-btn"
+                        onClick={(e) => { e.stopPropagation(); onPlayVideo(anime.title, anime.theme_url); }}
+                      >
+                        <Play size={11} fill="white" /> Play
+                      </button>
+                      <button
+                        type="button"
+                        className="card-quick-action-btn"
+                        onClick={(e) => { e.stopPropagation(); onAddToLibrary(anime, 'Plan to Watch'); }}
+                      >
+                        <Plus size={11} /> Plan
+                      </button>
+                      <button
+                        type="button"
+                        className="card-quick-action-btn"
+                        onClick={(e) => { e.stopPropagation(); onSeedAsAnchor(anime); }}
+                      >
+                        <Target size={11} /> Seed
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : results.length > 0 ? (
           <div className="anime-grid">

@@ -79,6 +79,7 @@ async def get_user_library():
             item["global_score"] = meta.get("global_score") or meta.get("score") or 0.0
             item["synopsis"] = meta.get("synopsis") or ""
             item["airing_status"] = meta.get("airing_status") or meta.get("status") or ""
+            item["studio"] = meta.get("studio") or ""
 
             eps_watched = item.get("episodes_watched") or 0
             if total_eps > 0:

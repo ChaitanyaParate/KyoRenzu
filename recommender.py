@@ -359,7 +359,7 @@ def _load_anime_db() -> dict[int, dict]:
         c.execute("""
             SELECT mal_id, title, title_english, title_japanese,
                    genres, score, scored_by, members, local_image_path,
-                   aired_from, episodes, year, season, status, synopsis, image_url
+                   aired_from, episodes, year, season, status, synopsis, image_url, studio
             FROM anime
         """)
         rows = c.fetchall()
@@ -367,7 +367,7 @@ def _load_anime_db() -> dict[int, dict]:
 
         db = {}
         for row in rows:
-            mid, title, en, jp, genres, score, scored_by, members, img, aired_from, eps, yr, season, status, synopsis, image_url = row
+            mid, title, en, jp, genres, score, scored_by, members, img, aired_from, eps, yr, season, status, synopsis, image_url, studio = row
             year = yr
             if year is None and aired_from:
                 try:
@@ -389,6 +389,7 @@ def _load_anime_db() -> dict[int, dict]:
                 "status": status or "",
                 "synopsis": synopsis or "",
                 "image_url": image_url or "",
+                "studio": studio or "",
             }
         _anime_db_cache = db
         return _anime_db_cache

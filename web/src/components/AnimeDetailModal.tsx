@@ -1,4 +1,5 @@
-import { Star, Tv, Play, Library, Sparkles, CalendarRange, MonitorPlay, Building2, Globe, Type, Hash, X } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Star, Tv, Play, Library, Sparkles, CalendarRange, MonitorPlay, Building2, Globe, Type, Hash, X, Check } from 'lucide-react';
 import { resolveMediaUrl, cleanSynopsis, getTasteBadgeTierClass } from '../types';
 
 interface AnimeDetailModalProps {
@@ -45,6 +46,50 @@ export default function AnimeDetailModal({
   onDeleteLibraryItem,
 }: AnimeDetailModalProps) {
   const libItem = userLibrary.find(item => item.mal_id === selectedAnime.mal_id);
+  const [synopsisExpanded, setSynopsisExpanded] = useState(false);
+  const [episodeFilter, setEpisodeFilter] = useState('');
+
+  useEffect(() => {
+    setSynopsisExpanded(false);
+    setEpisodeFilter('');
+  }, [selectedAnime?.mal_id]);
+
+  const totalEps = dynamicEpisodes || selectedAnime.episodes || selectedAnime.total_episodes || 12;
+  const watchedCount = libItem?.episodes_watched || 0;
+  const nextUpEp = watchedCount > 0 ? (totalEps > 0 ? Math.min(watchedCount + 1, totalEps) : watchedCount + 1) : 1;
+  const synopsisText = cleanSynopsis(selectedAnime.synopsis);
+  const isLongSynopsis = synopsisText.length > 260;
+  const EPISODES_PER_CHUNK = 50;
+  const numChunks = Math.max(1, Math.ceil(totalEps / EPISODES_PER_CHUNK));
+  const safeEpisodePage = Math.min(Math.max(0, episodePage), numChunks - 1);
+
+  const filteredEpisodes = (() => {
+    const q = episodeFilter.trim();
+    if (!q) {
+      const start = safeEpisodePage * EPISODES_PER_CHUNK + 1;
+      const count = Math.min(EPISODES_PER_CHUNK, Math.max(0, totalEps - safeEpisodePage * EPISODES_PER_CHUNK));
+      return Array.from({ length: count }, (_, i) => start + i);
+    }
+    const matches: number[] = [];
+    for (let ep = 1; ep <= totalEps; ep++) {
+      if (String(ep).includes(q)) {
+        matches.push(ep);
+        if (matches.length >= 100) break;
+      }
+    }
+    return matches;
+  })();
+
+  const handleJumpPlay = () => {
+    const rawEp = parseInt(episodeFilter.trim(), 10);
+    if (!isNaN(rawEp) && rawEp > 0) {
+      const maxVal = selectedAnime.total_episodes || selectedAnime.episodes || totalEps;
+      const ep = (maxVal && maxVal > 0) ? Math.min(rawEp, maxVal) : rawEp;
+      onPlayEpisode(selectedAnime.title, selectedAnime.title_original, ep, selectedAnime.mal_id);
+    } else if (filteredEpisodes.length === 1) {
+      onPlayEpisode(selectedAnime.title, selectedAnime.title_original, filteredEpisodes[0], selectedAnime.mal_id);
+    }
+  };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -88,8 +133,8 @@ export default function AnimeDetailModal({
             </div>
 
             <div className="anikoto-modal-actions">
-              <button className="anikoto-btn-play" onClick={() => onPlayEpisode(selectedAnime.title, selectedAnime.title_original, 1, selectedAnime.mal_id)}>
-                <Play size={18} fill="currentColor" /> Watch Now
+              <button className="anikoto-btn-play" onClick={() => onPlayEpisode(selectedAnime.title, selectedAnime.title_original, nextUpEp, selectedAnime.mal_id)}>
+                <Play size={18} fill="currentColor" /> {watchedCount > 0 ? `Resume Ep ${nextUpEp}` : 'Watch Now'}
               </button>
               {!libItem && (
                 <button className="anikoto-btn-secondary" onClick={() => onAddToLibrary(selectedAnime)}>
@@ -240,7 +285,18 @@ export default function AnimeDetailModal({
               <div className="synopsis-divider">
                 <span>Synopsis</span>
               </div>
-              <p className="synopsis-text">{cleanSynopsis(selectedAnime.synopsis)}</p>
+              <p className={`synopsis-text ${isLongSynopsis && !synopsisExpanded ? 'collapsed' : ''}`}>
+                {synopsisText}
+              </p>
+              {isLongSynopsis && (
+                <button
+                  type="button"
+                  className="synopsis-toggle-btn"
+                  onClick={() => setSynopsisExpanded(prev => !prev)}
+                >
+                  {synopsisExpanded ? 'Show less ▲' : 'Read more ▼'}
+                </button>
+              )}
             </div>
 
             <div className="anikoto-modal-recommendations-section">
@@ -300,64 +356,109 @@ export default function AnimeDetailModal({
             </div>
 
             <div className="episodes-list" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
-              <div style={{ padding: '16px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <select
-                  className="input-field"
-                  style={{ padding: '6px 12px', minWidth: '120px' }}
-                  value={episodePage}
-                  onChange={(e) => setEpisodePage(Number(e.target.value))}
-                >
-                  {Array.from({ length: Math.ceil((dynamicEpisodes || selectedAnime.episodes || 12) / 100) }).map((_, i) => (
-                    <option key={i} value={i}>
-                      {i * 100 + 1}-{Math.min((i + 1) * 100, dynamicEpisodes || selectedAnime.episodes || 12)}
-                    </option>
-                  ))}
-                </select>
+              <div className="episode-controls-bar">
+                {totalEps > EPISODES_PER_CHUNK && (
+                  numChunks <= 8 ? (
+                    <div className="episode-range-pills">
+                      {Array.from({ length: numChunks }).map((_, i) => {
+                        const rangeStart = i * EPISODES_PER_CHUNK + 1;
+                        const rangeEnd = Math.min((i + 1) * EPISODES_PER_CHUNK, totalEps);
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            className={`episode-range-pill ${safeEpisodePage === i && !episodeFilter.trim() ? 'active' : ''}`}
+                            onClick={() => { setEpisodeFilter(''); setEpisodePage(i); }}
+                          >
+                            {rangeStart}–{rangeEnd}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <select
+                      className="input-field"
+                      style={{ padding: '6px 12px', width: '100%' }}
+                      value={safeEpisodePage}
+                      onChange={(e) => { setEpisodeFilter(''); setEpisodePage(Number(e.target.value)); }}
+                    >
+                      {Array.from({ length: numChunks }).map((_, i) => (
+                        <option key={i} value={i}>
+                          Episodes {i * EPISODES_PER_CHUNK + 1}–{Math.min((i + 1) * EPISODES_PER_CHUNK, totalEps)}
+                        </option>
+                      ))}
+                    </select>
+                  )
+                )}
 
-                <input
-                  type="number"
-                  id="jump-episode-input"
-                  placeholder="Find num..."
-                  className="input-field"
-                  style={{ flex: 1, padding: '6px 12px' }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      const rawEp = parseInt((e.target as HTMLInputElement).value);
-                      const maxVal = selectedAnime.total_episodes || selectedAnime.episodes;
-                      const ep = (maxVal && maxVal > 0) ? Math.min(rawEp, maxVal) : rawEp;
-                      if (ep > 0) onPlayEpisode(selectedAnime.title, selectedAnime.title_original, ep, selectedAnime.mal_id);
-                    }
-                  }}
-                />
-                <button
-                  className="anikoto-btn-primary"
-                  style={{ padding: '6px 12px' }}
-                  onClick={() => {
-                    const input = document.getElementById('jump-episode-input') as HTMLInputElement;
-                    const rawEp = parseInt(input.value);
-                    const maxVal = selectedAnime.total_episodes || selectedAnime.episodes;
-                    const ep = (maxVal && maxVal > 0) ? Math.min(rawEp, maxVal) : rawEp;
-                    if (ep > 0) onPlayEpisode(selectedAnime.title, selectedAnime.title_original, ep, selectedAnime.mal_id);
-                  }}
-                >
-                  Play
-                </button>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    placeholder="Filter or jump ep..."
+                    className="input-field"
+                    style={{ flex: 1, padding: '6px 12px', minWidth: 0 }}
+                    value={episodeFilter}
+                    onChange={(e) => setEpisodeFilter(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleJumpPlay();
+                    }}
+                  />
+                  {watchedCount > 0 && totalEps > 1 && (
+                    <button
+                      type="button"
+                      className="episode-next-jump-btn"
+                      onClick={() => {
+                        setEpisodeFilter('');
+                        setEpisodePage(Math.floor((nextUpEp - 1) / EPISODES_PER_CHUNK));
+                        onPlayEpisode(selectedAnime.title, selectedAnime.title_original, nextUpEp, selectedAnime.mal_id);
+                      }}
+                      title={`Jump to & play Episode ${nextUpEp}`}
+                    >
+                      <Play size={11} fill="currentColor" /> Ep {nextUpEp}
+                    </button>
+                  )}
+                  {episodeFilter.trim() && (
+                    <button
+                      type="button"
+                      className="anikoto-btn-primary"
+                      style={{ padding: '6px 12px' }}
+                      onClick={handleJumpPlay}
+                    >
+                      Play
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="episodes-grid">
                 {selectedAnime.episodes === 1 ? (
-                  <button className="episode-grid-btn" onClick={() => onPlayEpisode(selectedAnime.title, selectedAnime.title_original, 1, selectedAnime.mal_id)}>
+                  <button
+                    className={`episode-grid-btn ${watchedCount >= 1 ? 'watched' : ''}`}
+                    onClick={() => onPlayEpisode(selectedAnime.title, selectedAnime.title_original, 1, selectedAnime.mal_id)}
+                  >
                     1 (Movie)
                   </button>
-                ) : (
-                  Array.from({ length: Math.min(100, (dynamicEpisodes || selectedAnime.episodes || 12) - episodePage * 100) }).map((_, i) => {
-                    const epNum = episodePage * 100 + i + 1;
+                ) : filteredEpisodes.length > 0 ? (
+                  filteredEpisodes.map((epNum) => {
+                    const isWatched = watchedCount > 0 && epNum <= watchedCount;
+                    const isNextUp = watchedCount > 0 && epNum === nextUpEp && epNum > watchedCount;
                     return (
-                      <button key={epNum} className="episode-grid-btn" onClick={() => onPlayEpisode(selectedAnime.title, selectedAnime.title_original, epNum, selectedAnime.mal_id)}>
-                        {epNum}
+                      <button
+                        key={epNum}
+                        className={`episode-grid-btn ${isWatched ? 'watched' : ''} ${isNextUp ? 'next-up' : ''}`}
+                        onClick={() => onPlayEpisode(selectedAnime.title, selectedAnime.title_original, epNum, selectedAnime.mal_id)}
+                        title={isWatched ? `Episode ${epNum} (Watched)` : isNextUp ? `Episode ${epNum} (Next Up)` : `Play Episode ${epNum}`}
+                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}
+                      >
+                        {isWatched && <Check size={11} />}
+                        <span>{epNum}</span>
                       </button>
                     );
                   })
+                ) : (
+                  <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '16px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                    No episodes match "{episodeFilter}"
+                  </div>
                 )}
               </div>
             </div>

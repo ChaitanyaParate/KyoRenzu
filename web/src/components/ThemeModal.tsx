@@ -48,7 +48,7 @@ export default function ThemeModal({ theme, setTheme, onClose }: ThemeModalProps
                 Color Aesthetic Studio
               </h2>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
-                Choose from 12 curated, high-contrast dark anime themes. Live instantaneous preview.
+                Choose from {THEMES.length} curated, high-contrast dark anime themes. Live instantaneous preview.
               </p>
             </div>
           </div>

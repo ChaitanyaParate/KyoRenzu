@@ -11,6 +11,7 @@ export const THEMES = [
   { id: 'sakura', name: 'Neon Sakura Bloom', category: 'Spring Hanami Dream', primary: '#F472B6', secondary: '#38BDF8', bg: '#0A060A' },
   { id: 'arctic', name: 'Bifrost Arctic', category: 'Glacial Aurora Borealis', primary: '#38E1FF', secondary: '#818CF8', bg: '#05090F' },
   { id: 'inferno', name: "Dragon's Inferno", category: 'Molten Dragon Flame', primary: '#FF5722', secondary: '#FBBF24', bg: '#0B0604' },
+  { id: 'oled', name: 'Pure OLED Black', category: 'Pitch Black • High Contrast', primary: '#38BDF8', secondary: '#F43F5E', bg: '#000000' },
 ] as const;
 
 export type ThemeId = typeof THEMES[number]['id'];
@@ -28,6 +29,7 @@ export const THEME_CHART_COLORS: Record<string, string[]> = {
   sakura: ['#F472B6', '#F9A8D4', '#38BDF8', '#EC4899', '#7DD3FC', '#DB2777', '#0284C7', '#BE185D'],
   arctic: ['#38E1FF', '#7DD3FC', '#818CF8', '#0284C7', '#A5B4FC', '#0369A1', '#6366F1', '#075985'],
   inferno: ['#FF5722', '#FF7043', '#FBBF24', '#E64A19', '#FCD34D', '#D84315', '#F59E0B', '#BF360C'],
+  oled: ['#38BDF8', '#0EA5E9', '#F43F5E', '#7DD3FC', '#FB7185', '#0284C7', '#E11D48', '#38BDF8'],
 };
 
 export const getTasteBadgeTierClass = (pct: number) => {
@@ -95,6 +97,7 @@ export interface AnimeRecommendation {
   score: number | null;
   members?: number;
   genres: string | null;
+  studio?: string | null;
   synopsis?: string | null;
   year?: number | null | string;
   episodes?: number | null;
