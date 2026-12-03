@@ -147,15 +147,15 @@ flowchart TD
         IPC --> Scrobbler
     end
 
-    Client <-->|REST HTTP / JSON (Dynamic Port)| Backend
-    Backend <-->|run_in_threadpool| ML
-    Backend <-->|Thread-Safe Pooled Conns| Data
-    Backend -->|Spawn & Supervise| Player
-    OTAWorker -->|Upsert Delta Records| AnimeDB
-    OTAWorker -->|Stream Artwork| CoversDir
-    OTAWorker -->|Dispatch Unembedded| LivePipeline
-    LivePipeline -->|Atomic Persistence| NpyEmbeddings
-    Scrobbler -->|MAX episodes_watched| UserDB
+    Client <-->|"REST HTTP / JSON (Dynamic Port)"| Backend
+    Backend <-->|"run_in_threadpool"| ML
+    Backend <-->|"Thread-Safe Pooled Conns"| Data
+    Backend -->|"Spawn & Supervise"| Player
+    OTAWorker -->|"Upsert Delta Records"| AnimeDB
+    OTAWorker -->|"Stream Artwork"| CoversDir
+    OTAWorker -->|"Dispatch Unembedded"| LivePipeline
+    LivePipeline -->|"Atomic Persistence"| NpyEmbeddings
+    Scrobbler -->|"MAX episodes_watched"| UserDB
 ```
 
 ---
@@ -303,7 +303,11 @@ When new anime are detected, `recommender.compute_and_append_embeddings` process
   - Generates 384-dimensional dense semantic vectors capturing narrative structure and plot tropes.
 - **Unit Normalization Guard**:
   Every newly generated vector is normalized to the unit sphere:
-  $$\mathbf{e}_{\text{unit}} = \frac{\mathbf{e}}{\max(\|\mathbf{e}\|_2, 10^{-12})}$$
+
+  $$
+  \mathbf{e}_{\text{unit}} = \frac{\mathbf{e}}{\max(\|\mathbf{e}\|_2, 10^{-12})}
+  $$
+
   Ensuring exact numerical consistency ($1.0 \pm 10^{-5}$) and preventing cosine distortion.
 
 #### Reentrant Thread Safety (`threading.RLock`):
@@ -361,21 +365,38 @@ This repels candidate selection away from unwanted thematic directions while pre
 
 #### Semantic Narrative & Audio Vectors
 - **Plot Representation**: Natural language queries and plot themes are encoded into 384-d space:
-  $$\mathbf{v}_{\text{plot}} = \frac{\text{MiniLM}(\text{plot\_prompt})}{\max(\|\text{MiniLM}(\text{plot\_prompt})\|_2, 10^{-12})}$$
+
+  $$
+  \mathbf{v}_{\text{plot}} = \frac{\text{MiniLM}(\text{plot prompt})}{\max(\|\text{MiniLM}(\text{plot prompt})\|_2, 10^{-12})}
+  $$
+
 - **Acoustic Audio Vibe**: Audio preferences are encoded into 512-d space via LAION-CLAP:
-  $$\mathbf{v}_{\text{audio}} = \frac{\text{CLAP}(\text{audio\_prompt})}{\max(\|\text{CLAP}(\text{audio\_prompt})\|_2, 10^{-12})}$$
+
+  $$
+  \mathbf{v}_{\text{audio}} = \frac{\text{CLAP}(\text{audio prompt})}{\max(\|\text{CLAP}(\text{audio prompt})\|_2, 10^{-12})}
+  $$
 
 #### Empirical Genre Transition Matrix
 A transition graph $T \in \mathbb{R}^{78 \times 78}$ was constructed over 30,000 anime records. For candidate anime $c$ with genres $G_c$ and user preference genres $G_u$:
-$$\text{GenreCorr}(G_u, G_c) = \frac{1}{|G_u| \cdot |G_c|} \sum_{g_u \in G_u} \sum_{g_c \in G_c} T(g_u, g_c)$$
+
+$$
+\text{GenreCorr}(G_u, G_c) = \frac{1}{|G_u| \cdot |G_c|} \sum_{g_u \in G_u} \sum_{g_c \in G_c} T(g_u, g_c)
+$$
 
 #### Temporal Era Penalty Function
 To respect chronological preferences (e.g. vintage 90s cel animation vs modern digital compositing):
-$$\text{EraPenalty}(Y_{\text{pref}}, Y_c) = \exp\left( - \frac{(Y_c - Y_{\text{pref}})^2}{2 \sigma_{\text{era}}^2} \right), \quad \sigma_{\text{era}} = 6.0$$
+
+$$
+\text{EraPenalty}(Y_{\text{pref}}, Y_c) = \exp\left( - \frac{(Y_c - Y_{\text{pref}})^2}{2 \sigma_{\text{era}}^2} \right), \quad \sigma_{\text{era}} = 6.0
+$$
 
 #### Composite Similarity Score
 For candidate anime $c$ with pre-normalized embeddings:
-$$S_{\text{raw}}(c) = w_{\text{genre}} \cos(\mathbf{v}_{\text{genre}}, \hat{\mathbf{e}}_c^{\text{cover}}) + w_{\text{plot}} \cos(\mathbf{v}_{\text{plot}}, \hat{\mathbf{e}}_c^{\text{synopsis}}) + w_{\text{audio}} \cos(\mathbf{v}_{\text{audio}}, \hat{\mathbf{e}}_c^{\text{audio}}) + \delta \cdot \text{GenreCorr}(G_u, G_c) + \lambda \cdot \text{EraPenalty}(Y_{\text{pref}}, Y_c)$$
+
+$$
+S_{\text{raw}}(c) = w_{\text{genre}} \cos(\mathbf{v}_{\text{genre}}, \hat{\mathbf{e}}_c^{\text{cover}}) + w_{\text{plot}} \cos(\mathbf{v}_{\text{plot}}, \hat{\mathbf{e}}_c^{\text{synopsis}}) + w_{\text{audio}} \cos(\mathbf{v}_{\text{audio}}, \hat{\mathbf{e}}_c^{\text{audio}}) + \delta \cdot \text{GenreCorr}(G_u, G_c) + \lambda \cdot \text{EraPenalty}(Y_{\text{pref}}, Y_c)
+$$
+
 *Default production hyperparameters: $w_{\text{genre}} = 0.50$, $w_{\text{plot}} = 0.35$, $w_{\text{audio}} = 0.15$, $\delta = 0.20$, $\lambda = 0.10$.*
 
 ---
@@ -385,12 +406,20 @@ $$S_{\text{raw}}(c) = w_{\text{genre}} \cos(\mathbf{v}_{\text{genre}}, \hat{\mat
 To eliminate recommendation echo chambers (e.g. returning 5 successive seasons or spinoffs of the same franchise), KyōRenzu applies Maximal Marginal Relevance.
 
 Given candidate pool $C$ and selected recommendation set $S$, the next item $c^*$ is selected by:
-$$c^* = \arg\max_{c \in C \setminus S} \left[ \lambda_{\text{div}} \cdot S_{\text{raw}}(c) - (1 - \lambda_{\text{div}}) \cdot \max_{s \in S} \cos(\hat{\mathbf{e}}_c, \hat{\mathbf{e}}_s) \right]$$
+
+$$
+c^* = \arg\max_{c \in C \setminus S} \left[ \lambda_{\text{div}} \cdot S_{\text{raw}}(c) - (1 - \lambda_{\text{div}}) \cdot \max_{s \in S} \cos(\hat{\mathbf{e}}_c, \hat{\mathbf{e}}_s) \right]
+$$
+
 Where $\lambda_{\text{div}} \in [0, 1]$ balances pure relevance ($\lambda = 1.0$) against maximum diversity ($\lambda = 0.0$). Production default: $\lambda_{\text{div}} = 0.68$.
 
 #### Vectorized Implementation:
 Instead of slow $O(|C| \cdot |S|)$ Python loops, KyōRenzu stacks selected vectors into matrix $\mathbf{S} \in \mathbb{R}^{|S| \times D}$ and candidate vectors into $\mathbf{C} \in \mathbb{R}^{|C| \times D}$. The cross-similarity matrix is computed in a single BLAS call:
-$$\mathbf{M}_{\text{sim}} = \mathbf{C} \mathbf{S}^T \in \mathbb{R}^{|C| \times |S|}$$
+
+$$
+\mathbf{M}_{\text{sim}} = \mathbf{C} \mathbf{S}^T \in \mathbb{R}^{|C| \times |S|}
+$$
+
 The maximum similarity per candidate is extracted using `np.max(M_sim, axis=1)`. Zero-norm protection prevents floating-point overflow or division-by-zero errors.
 
 ---
