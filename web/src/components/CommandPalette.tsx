@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Search, Home, Compass, Library, BarChart2, Palette, ShieldCheck, RefreshCw, Shuffle, X, Sparkles, ArrowRight
+  Search, Home, Compass, Library, BarChart2, Palette, ShieldCheck, RefreshCw, Shuffle, X, Sparkles, ArrowRight, Monitor, Trash2
 } from 'lucide-react';
 import { API_BASE, fuzzyMatchTitle, resolveMediaUrl } from '../types';
 
@@ -25,6 +25,9 @@ interface CommandPaletteProps {
   onTriggerOta: () => void;
   onRandomAnime: () => void;
   onSearchCatalog: (query: string) => void;
+  desktopEntrySupported?: boolean;
+  desktopEntryInstalled?: boolean;
+  onToggleDesktopEntry?: () => void;
 }
 
 type PaletteEntry =
@@ -45,6 +48,9 @@ export default function CommandPalette({
   onTriggerOta,
   onRandomAnime,
   onSearchCatalog,
+  desktopEntrySupported = false,
+  desktopEntryInstalled = false,
+  onToggleDesktopEntry,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [catalogResults, setCatalogResults] = useState<any[]>([]);
@@ -95,7 +101,8 @@ export default function CommandPalette({
     };
   }, [isOpen, query, safeMode]);
 
-  const actions: CommandAction[] = useMemo(() => [
+  const actions: CommandAction[] = useMemo(() => {
+    const baseActions: CommandAction[] = [
     {
       id: 'nav-home',
       label: 'Go to Home',
@@ -159,7 +166,18 @@ export default function CommandPalette({
       icon: <Shuffle size={16} />,
       run: () => { onRandomAnime(); onClose(); },
     },
-  ], [userLibrary.length, safeMode, onNavigate, onClose, onOpenStats, onOpenThemes, onToggleSafeMode, onTriggerOta, onRandomAnime]);
+  ];
+    if (desktopEntrySupported && onToggleDesktopEntry) {
+      baseActions.push({
+        id: 'toggle-desktop-entry',
+        label: desktopEntryInstalled ? 'Remove Ubuntu .desktop Shortcut' : 'Create Ubuntu .desktop Shortcut',
+        hint: 'AppImage launcher',
+        icon: desktopEntryInstalled ? <Trash2 size={16} /> : <Monitor size={16} />,
+        run: () => { onToggleDesktopEntry(); onClose(); },
+      });
+    }
+    return baseActions;
+  }, [userLibrary.length, safeMode, onNavigate, onClose, onOpenStats, onOpenThemes, onToggleSafeMode, onTriggerOta, onRandomAnime, desktopEntrySupported, desktopEntryInstalled, onToggleDesktopEntry]);
 
   const libraryMatches = useMemo(() => {
     const trimmed = query.trim();

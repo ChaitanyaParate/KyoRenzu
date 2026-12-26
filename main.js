@@ -1,8 +1,17 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const http = require('http');
 const net = require('net');
+const {
+  getDesktopEntryStatus,
+  installDesktopEntry,
+  removeDesktopEntry,
+} = require('./desktop_integration');
+const {
+  resolveAnimeStream,
+  stopStreamProxy,
+} = require('./stream_player');
 
 // Linux portability & sandbox switches
 if (process.platform === 'linux') {
@@ -11,6 +20,9 @@ if (process.platform === 'linux') {
   app.commandLine.appendSwitch('enable-features', 'WaylandWindowDecorations');
   // Safe unprivileged user namespace fallback for Ubuntu 24.04+ / Fedora AppArmor
   app.commandLine.appendSwitch('no-sandbox');
+  if (typeof app.setDesktopName === 'function') {
+    app.setDesktopName('kyorenzu.desktop');
+  }
 }
 
 let mainWindow;
@@ -148,6 +160,18 @@ function waitForServer(url, timeout, callback) {
 }
 
 app.whenReady().then(() => {
+  const iconSourcePath = path.join(__dirname, 'logo.png');
+  ipcMain.handle('desktop-entry:status', () => getDesktopEntryStatus({ iconSourcePath }));
+  ipcMain.handle('desktop-entry:install', () => installDesktopEntry({ iconSourcePath }));
+  ipcMain.handle('desktop-entry:remove', () => removeDesktopEntry());
+  ipcMain.handle('player:resolve-stream', (_event, params) =>
+    resolveAnimeStream(params, {
+      resourcesPath: app.isPackaged ? process.resourcesPath : __dirname,
+      baseDir: __dirname,
+      userDataPath: app.getPath('userData'),
+    })
+  );
+
   const preferredPort = parseInt(process.env.KYORENZU_PORT || '8000', 10);
   getAvailablePort(preferredPort, (selectedPort) => {
     activePort = selectedPort;
@@ -167,6 +191,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  stopStreamProxy();
   teardownPythonBackend();
   if (process.platform !== 'darwin') {
     app.quit();
@@ -174,15 +199,18 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  stopStreamProxy();
   teardownPythonBackend();
 });
 
 process.on('SIGINT', () => {
+  stopStreamProxy();
   teardownPythonBackend();
   process.exit(0);
 });
 
 process.on('SIGTERM', () => {
+  stopStreamProxy();
   teardownPythonBackend();
   process.exit(0);
 });

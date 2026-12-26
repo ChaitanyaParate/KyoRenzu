@@ -327,6 +327,98 @@ export function fuzzyMatchTitle(query: string, ...titles: (string | null | undef
   return titles.some(checkTitle);
 }
 
+export interface DesktopEntryStatus {
+  supported: boolean;
+  installed: boolean;
+  pathMatchesCurrent: boolean;
+  desktopFilePath: string;
+  iconFilePath: string;
+  appImagePath: string | null;
+  reason: 'not-linux' | 'not-ubuntu' | 'not-appimage' | null;
+}
+
+export interface DesktopEntryActionResult {
+  ok: boolean;
+  error?: string;
+  status: DesktopEntryStatus;
+}
+
+export interface DesktopEntryBridge {
+  getStatus: () => Promise<DesktopEntryStatus>;
+  install: () => Promise<DesktopEntryActionResult>;
+  remove: () => Promise<DesktopEntryActionResult>;
+}
+
+export interface PlayerStreamOption {
+  id: number;
+  label: string;
+  quality: string;
+  server: string;
+  isHls: boolean;
+  hasAudioTrack: boolean;
+  hasSubtitles: boolean;
+  playUrl: string;
+  subtitleUrl: string | null;
+}
+
+export interface ResolvedStreamResult {
+  ok: boolean;
+  error?: string;
+  sessionId?: string;
+  title?: string;
+  episode?: number;
+  dub?: boolean;
+  fallbackToSub?: boolean;
+  selectedIndex?: number;
+  streams?: PlayerStreamOption[];
+}
+
+export interface PlayerBridge {
+  resolveStream: (params: {
+    title: string;
+    altTitle?: string | null;
+    episode: number;
+    dub: boolean;
+    quality: string;
+  }) => Promise<ResolvedStreamResult>;
+}
+
+export interface PlayerModalState {
+  title: string;
+  altTitle?: string | null;
+  episode: number;
+  totalEpisodes?: number | null;
+  malId?: number;
+  dub: boolean;
+  loading: boolean;
+  statusText?: string;
+  error?: string | null;
+  streams: PlayerStreamOption[];
+  initialStreamIndex: number;
+  fallbackToSub?: boolean;
+}
+
+declare global {
+  interface Window {
+    __KYORENZU_DESKTOP__?: DesktopEntryBridge;
+    __KYORENZU_PLAYER__?: PlayerBridge;
+  }
+}
+
+export const getDesktopBridge = (): DesktopEntryBridge | null => {
+  if (typeof window !== 'undefined' && window.__KYORENZU_DESKTOP__) {
+    return window.__KYORENZU_DESKTOP__;
+  }
+  return null;
+};
+
+export const getPlayerBridge = (): PlayerBridge | null => {
+  if (typeof window !== 'undefined' && window.__KYORENZU_PLAYER__) {
+    return window.__KYORENZU_PLAYER__;
+  }
+  return null;
+};
+
 export const cleanErrorMessage = (msg: string | null | undefined): string => {
   if (!msg) return 'Playback error occurred';
   return msg

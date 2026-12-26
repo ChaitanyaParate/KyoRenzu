@@ -2,11 +2,14 @@
 <br>
 <a href="http://makeapullrequest.com"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg"></a>
 <a href="#Linux"><img src="https://img.shields.io/badge/os-linux-brightgreen">
+<a href="#Android"><img src="https://img.shields.io/badge/os-android-brightgreen">
 <a href="#MacOS"><img src="https://img.shields.io/badge/os-mac-brightgreen">
 <a href="#Windows"><img src="https://img.shields.io/badge/os-windows-yellowgreen">
-<a href="#Android"><img src="https://img.shields.io/badge/os-android-yellow">
 <a href="#Steam-deck"><img src="https://img.shields.io/badge/os-steamdeck-yellow">
 <a href="#iOS"><img src="https://img.shields.io/badge/os-ios-red">
+<br>
+<a href="https://stats.coolans.dev/endpoints/website_ani-cli"><img src="https://stats.coolans.dev/api/v1/endpoints/website_ani-cli/health/badge.svg"></a>
+<a href="https://stats.coolans.dev/endpoints/website_ani-cli"><img src="https://stats.coolans.dev/api/v1/endpoints/website_ani-cli/uptimes/7d/badge.svg"></a>
 <br>
 <p align=center>
 <a href="https://discord.gg/aqu7GpqVmR"><img src="https://invidget.switchblade.xyz/aqu7GpqVmR"></a>
@@ -18,14 +21,13 @@
 <a href="https://github.com/port19x"><img src="https://img.shields.io/badge/lead-port19x-lightblue"></a>
 <a href="https://github.com/CoolnsX"><img src="https://img.shields.io/badge/maintainer-CoolnsX-blue"></a>
 <a href="https://github.com/justchokingaround"><img src="https://img.shields.io/badge/maintainer-justchokingaround-blue"></a>
-<a href="https://github.com/Derisis13"><img src="https://img.shields.io/badge/maintainer-Derisis13-blue"></a>
 <a href="https://github.com/71zenith"><img src="https://img.shields.io/badge/maintainer-71zenith-blue"></a>
 <a href="https://github.com/vorlie"><img src="https://img.shields.io/badge/maintainer-vorlie-blue"></a>
 
 </p>
 
 <h3 align="center">
-A cli to browse and watch anime (alone AND with friends). This tool scrapes the site <a href="https://hianime.at/">hianime.</a>
+A cli to browse and watch anime (alone AND with friends). This tool scrapes <a href="https://miruro.cx/">Miruro</a> for anime and streaming links.
 </h3>
 
 <h1 align="center">
@@ -39,7 +41,7 @@ A cli to browse and watch anime (alone AND with friends). This tool scrapes the 
 - [Fixing errors](#fixing-errors)
 - [Install](#install)
   - [Tier 1: Linux, Mac, Android](#tier-1-support-linux-mac-android)
-  - [Tier 2: Windows, WSL, iOS, Steam Deck, FreeBSD, Ubuntu Touch](#tier-2-support-windows-wsl-ios-steam-deck-freebsd-ubuntu-touch)
+  - [Tier 2: Windows, WSL, iOS, Steam Deck, FreeBSD, NetBSD, Ubuntu Touch](#tier-2-support-windows-wsl-ios-steam-deck-freebsd-netbsd-ubuntu-touch)
   - [From Source](#installing-from-source)
 - [Uninstall](#uninstall)
 - [Dependencies](#dependencies)
@@ -58,6 +60,11 @@ If it is not available, then download from their [github](https://github.com/lwt
 curl -LO "https://github.com/lwthiker/curl-impersonate/releases/download/v0.6.1/curl-impersonate-v0.6.1.x86_64-linux-gnu.tar.gz"
 sudo tar xf curl-impersonate-v0.6.1.x86_64-linux-gnu.tar.gz -C /usr/local/bin
 ```
+
+For other network errors, check the current status by clicking on these badges:
+
+<a href="https://stats.coolans.dev/endpoints/website_ani-cli"><img src="https://stats.coolans.dev/api/v1/endpoints/website_ani-cli/health/badge.svg"></a>
+<a href="https://stats.coolans.dev/endpoints/website_ani-cli"><img src="https://stats.coolans.dev/api/v1/endpoints/website_ani-cli/uptimes/7d/badge.svg"></a>
 
 For any other breaking issue, then make sure you are on **latest version** by typing `sudo ani-cli -U` to update on Linux, Mac and Android. On Windows, run `ani-cli -U`.
 If after this the issue persists then open an issue.
@@ -143,6 +150,9 @@ brew install ani-cli && brew install --cask iina
 ```
 *Why iina and not mpv? Drop-in replacement for mpv for MacOS. Integrates well with OSX UI. Excellent support for M1. Open Source.*
 
+Alternatively, a [MacPorts](https://www.macports.org/) package is available.
+Install it with `sudo port install ani-cli`.
+
 </details><details><summary><b>Android</b></summary>
 
 Install termux [(Guide)](https://termux.com/)
@@ -160,7 +170,7 @@ pkg install termux-am
 
 For players you can use the apk (playstore/fdroid) versions of mpv and vlc. Note that these cannot be checked from termux so a warning is generated when checking dependencies.
 
-**Important Note:** The streams only play with the right referrer, which mpv on Android has to read from a config file:
+Some streams need a referrer. If the selected stream needs one, mpv on Android must read it from a config file:
 - Run this command and allow storage permissions:
 ```sh
 termux-setup-storage
@@ -172,11 +182,11 @@ include="/storage/emulated/0/mpv/mpv.config.mp4"
 ```
 - Make sure to have storage (photos and videos on newer android) permission allowed to both MPV and termux. These permissions are asked by mpv if you click on the "file picker (legacy)" option.
 
-VLC on Android cannot be given the referrer, so it does not play the current provider.
+Some streams that require a referrer may not work in players that cannot pass one, including VLC on Android.
 
 </details>
 
-### Tier 2 Support: Windows, WSL, iOS, Steam Deck, FreeBSD, Ubuntu Touch
+### Tier 2 Support: Windows, WSL, iOS, Steam Deck, FreeBSD, NetBSD, Ubuntu Touch
 
 *While officially supported, installation is more involved on these platforms and sometimes issues arise. \
 Reach out if you need help.*
@@ -421,6 +431,47 @@ rm -rf ani-cli
 
 </details>
 
+<details><summary><b>NetBSD</b></summary>
+
+*Note: run these as root.*
+
+#### Copypaste script:
+
+```sh
+pkgin install curl mpv fzf yt-dlp git-base
+git clone "https://github.com/pystardust/ani-cli.git"
+mkdir -p /usr/local/bin
+cp ani-cli/ani-cli /usr/local/bin
+rm -rf ani-cli
+```
+
+#### Installation in steps:
+
+##### Install dependencies:
+
+```sh
+pkgin install curl mpv fzf yt-dlp
+```
+
+##### Install ani-cli:
+
+install git if you haven't already
+
+```sh
+pkgin install git-base
+```
+
+install from source:
+
+```sh
+git clone "https://github.com/pystardust/ani-cli.git"
+mkdir -p /usr/local/bin
+cp ani-cli/ani-cli /usr/local/bin
+rm -rf ani-cli
+```
+
+</details>
+
 <details><summary><b>Ubuntu Touch</b></summary>
 
 *Note: mpv is in desktop mode, so its a bit hard to navigate on a phone.*
@@ -567,8 +618,8 @@ Ani-skip uses the external lua script function of mpv and as such â€“ for now â€
 * [ani-cli-rs](https://github.com/vorlie/ani-cli-rs): A cross-platform Rust port of ani-cli with two independent Anikoto catalogs and native MegaPlay/KotoCDN playback. (Rust)
 * [jerry](https://github.com/justchokingaround/jerry): stream anime with anilist tracking and syncing, with discord presence (Shell)
 * [anipy-cli](https://github.com/sdaqo/anipy-cli): ani-cli rewritten in python (Python)
-* [mov-cli](https://github.com/mov-cli/mov-cli): Watch everything from your terminal. (Python)
-* [doccli](https://github.com/TowarzyszFatCat/doccli): [LINUX / WINDOWS] A CLI to watch anime with ENGLISH sub/dub or POLISH subtitles options, AniList integration, Discord RPC, and native Windows installer (Python)
 * [GoAnime](https://github.com/alvarorichard/GoAnime): A TUI tool to browse, play, and download anime in Portuguese and English, with Discord RPC, AniList integration, and intro skipping. (Go)
 * [Curd](https://github.com/Wraient/curd): A CLI tool to watch anime with Anilist, Discord RPC, Skip Intro/Outro/Filler/Recap (Go)
 * [ani-skip](https://github.com/synacktraa/ani-skip): Automatically skip opening and ending sequences for IINA on MacOS (Typescript, official IINA plugin API)
+* [ani3ds](https://github.com/affemitwaffe091/ani3ds): A C port of ani-cli for the New 3DS, streaming with subtitles on the console via the hardware video decoder (C)
+* [Vega](https://github.com/diegoaybar/vega): An efficient mpv-based video player for macOS with a polished interface, built for ani-cli: episode info, Skip Intro, AniList sync and Discord presence (Rust)

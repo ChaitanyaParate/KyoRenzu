@@ -8,7 +8,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)](https://fastapi.tiangolo.com/)
 [![Vite 6](https://img.shields.io/badge/Vite-6.x-646CFF.svg)](https://vitejs.dev/)
 [![Electron 44](https://img.shields.io/badge/Electron-44.0-47848F.svg)](https://www.electronjs.org/)
-[![MPV IPC](https://img.shields.io/badge/Player-MPV%20IPC-purple.svg)](https://mpv.io/)
+[![MPV IPC](https://img.shields.io/badge/Player-Built--in%20HLS.js%20%7C%20Zero%20External%20Deps-purple.svg)](https://github.com/video-dev/hls.js/)
 [![SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL-003B57.svg)](https://www.sqlite.org/wal.html)
 [![CLIP](https://img.shields.io/badge/Vision-CLIP%20ViT--L%2F14-orange.svg)](https://github.com/openai/CLIP)
 [![SentenceTransformers](https://img.shields.io/badge/NLP-all--MiniLM--L6--v2-brightgreen.svg)](https://www.sbert.net/)
@@ -36,16 +36,17 @@ Traditional anime recommendation systems suffer from severe collaborative filter
 4. **Statistical Genre Co-Occurrence Dynamics**: Empirical transition probabilities derived from an offline-computed co-occurrence graph spanning 78 distinct genres and 2,608 correlated pairs.
 5. **Vectorized Maximal Marginal Relevance (MMR)**: Real-time candidate diversity re-ranking executing via single-instruction BLAS matrix dot-products ($\mathbf{C}\mathbf{S}^T$) with zero-norm mathematical safeguards ($\epsilon = 10^{-12}$) preventing numerical poisoning.
 6. **Autonomous OTA Background Sync & Live Embedding**: An autonomous background worker querying AniList GraphQL for seasonal releases, updating local SQLite WAL tables, asynchronously streaming cover visuals, computing live CLIP and SentenceTransformer vectors on-device, hot-swapping memory caches, and atomically persisting changes to disk via crash-proof temporary file renames with OS-level `fsync`.
-7. **Native Cross-Platform Hardware-Accelerated Video Delivery**: 
-   - **On Linux**: Decoupled POSIX process orchestration driving `ani-cli` and `mpv` over user-scoped Unix domain socket IPC (`$XDG_RUNTIME_DIR/kyorenzu-mpv.sock` or `/tmp/kyorenzu-{uid}/kyorenzu-mpv.sock`) with zero host Python dependencies.
-   - **On Windows**: Fully native playback with **zero dependency on WSL (Windows Subsystem for Linux)** or Git for Windows. Bundles a standalone POSIX shell environment (`bash.exe`, `sed`, `grep`, `awk`, `curl`, and supporting MSYS DLLs) directly in `bin/sh/`, alongside a portable Windows `bin/mpv.exe` media player communicating over Windows Named Pipe IPC (`\\.\pipe\kyorenzu-mpv.pipe`). Completely bypasses Microsoft's `C:\Windows\System32\bash.exe` WSL stub to guarantee out-of-the-box execution on any Windows 10/11 device without requiring CPU virtualization.
-8. **Ultra-Slim Hardware-Agnostic CPU Distribution**: Fully decoupled from host GPU drivers, proprietary CUDA runtimes, and local Python interpreters. By isolating CPU-only PyTorch runtimes, dynamic symbol stripping, and aggressive dead-code pruning:
+7. **Zero-External-Player Built-In HLS Video Delivery (`stream_player.js` + `VideoPlayerModal.tsx`)**:
+   - **Built-in `hls.js` Cinema Player (Linux & Windows Electron)**: Uses Electron 44's native H.264/AAC decoding to stream episodes directly inside the app — requiring **no external `mpv` or `vlc` installation**.
+   - **Headless Resolver & Localhost Proxy (`stream_player.js`)**: Runs the vendored `ani-cli` (`v5.2.4`, `miruro.cx`) in `ANI_CLI_PLAYER=debug` mode (via `/bin/sh` on Linux to avoid AppImage `noexec` FUSE issues, and bundled `bin/sh/bash.exe` on Windows). Serves streams over a localhost-only (`127.0.0.1`, ephemeral port) HTTP proxy that injects required `Referer`/`Origin`/`User-Agent` headers, synthesizes HLS master playlists for split video/audio tracks, rewrites `.m3u8` URLs, forwards `Range` headers for seeking, and converts ASS/SSA/SRT subtitles to WebVTT on the fly (including `.jpeg`-disguised Aegisub files).
+   - **Playback UX & Auto-Scrobbling**: Includes quality/mirror switching (preserving playback timestamp), automatic mirror failover on fatal HLS errors, Dub → Sub fallback, Prev/Next episode controls, toggleable `CC` subtitles (auto-ON for Sub / OFF for Dub), fullscreen, keyboard shortcuts (`Space`/`K`, `←`/`→`, `J`/`L`, `M`, `C`, `F`, `Esc`), and idempotent auto-scrobbling at ≥85% progress. Retains `/api/play` (`mpv` IPC) as a fallback for standalone browser mode outside Electron.
+8. **Ultra-Slim Hardware-Agnostic CPU Distribution & Ubuntu `.desktop` Integration**: Fully decoupled from host GPU drivers, proprietary CUDA runtimes, external media players, and local Python interpreters. By isolating CPU-only PyTorch runtimes, dynamic symbol stripping, and aggressive dead-code pruning:
    - The standalone Python backend binary was compressed from **2.76 GB to 243 MB (-91.2%)**.
-   - The **Linux AppImage** distribution is compressed to just **360 MB (-87.4%)**, running seamlessly across Intel, AMD Radeon, and NVIDIA hardware on both Wayland and X11 sessions.
-   - The **Windows Portable Executable (`KyoRenzu-1.0.0.exe`)** packs the entire Electron desktop app, Python backend, SQLite database, vector matrices, MPV player, and POSIX shell environment into a single **669 MB** double-clickable binary requiring zero installation or admin privileges.
+   - The **Linux AppImage** distribution is **~415 MB**, running seamlessly across Intel, AMD Radeon, and NVIDIA hardware on both Wayland and X11 sessions with a **1-click Ubuntu-only `.desktop` launcher toggle** (`desktop_integration.js`) that creates/removes `~/.local/share/applications/kyorenzu.desktop` and extracts a persistent icon to `~/.local/share/icons/hicolor/512x512/apps/kyorenzu.png`.
+   - The **Windows Portable Executable (`KyoRenzu-1.1.0.exe`)** packs the entire Electron desktop app, Python backend, SQLite database, vector matrices, optional MPV player, and POSIX shell environment into a single standalone double-clickable binary requiring zero installation or admin privileges.
 9. **Autonomous Audio Track Failover & Stream Sanitization**: Zero-crash playback retry that detects missing English dub sources (`"No sources found for dub!"`), automatically falls back to Sub mode without throwing error dialogs, and filters out all ECMA-48/VT100 ANSI terminal escape codes (`\x1b[2K`, `[1;34m`, cursor movement codes) for human-readable toast notifications.
 10. **AI Discover Studio & Progressive Multimodal Synthesis**: Pure-prompt, seed-based, or hybrid taste synthesis combining Genres & Aesthetic (CLIP), Story Tropes (MiniLM), and Acoustic Vibes (CLAP) with interactive `+` / `−` seed badges (positive anchors vs. negative repulsors), live catalog autocomplete, granular library exclusion (`Hide Completed`, `Hide Watched/Watching`, `Hide Entire Library`, `Show All`), dedicated hard metadata filters (Minimum MAL score, TV/Movie/OVA formats, explicit Require Genres and Exclude Genres), on-focus progressive disclosure chips, custom preset persistence, and a **Safe Mode / NSFW Toggle** that protects Top Anime and home feeds by default while maintaining database completeness.
-11. **Color Aesthetic Studio (12-Theme OLED Engine)**: 12 hand-tuned colorways anchored by **Obsidian Azure** (`#00A3FF` / `#FF2A85` on `#07080B`), with instant CSS token injection, glassmorphic backdrop filters, and dual-layer persistence (localStorage + backend SQLite settings) surviving both web and desktop AppImage/EXE cold restarts.
+11. **Color Aesthetic Studio (13-Theme OLED Engine)**: 13 hand-tuned colorways anchored by **Obsidian Azure** (`#00A3FF` / `#FF2A85` on `#07080B`) and **Pure OLED Black**, with instant CSS token injection, glassmorphic backdrop filters, and dual-layer persistence (localStorage + backend SQLite settings) surviving both web and desktop AppImage/EXE cold restarts.
 12. **Curated High-Contrast Dark-Mode Design & Rigid Media Geometry**: Premium OLED Obsidian (`#07080B`), Electric Cerulean (`#00A3FF`), and Neon Sakura (`#FF2A85`) aesthetics with a circular optical aperture lens emblem, coupled with strict `56px x 80px` CSS-constrained media containers, glass placeholders, and image error suppression preventing broken layout text overflows.
 
 ---
@@ -57,10 +58,11 @@ Prior to the production optimization passes, unindexed full table scans, synchro
 | Metric / Operation | Baseline (Pre-Optimization) | Optimized Engine | Measured Gain / Impact |
 |---|---|---|---|
 | **Compiled Backend Binary (`dist/api/api`)** | `2,764 MB` (CUDA + dev bloat) | **`243 MB`** (CPU PyTorch + stripped symbols) | **-91.2% footprint reduction** |
-| **Packaged Linux AppImage** | `2,867 MB` (2.8 GB monolithic) | **`360 MB`** (Ultra-compact AppImage) | **-87.4% footprint reduction** |
+| **Packaged Linux AppImage** | `2,867 MB` (2.8 GB monolithic) | **`~415 MB`** (Self-contained AppImage, built-in player) | **-85.5% footprint reduction, no `mpv` needed** |
 | **Packaged Windows Portable .exe** | N/A (Required Git + WSL + Python) | **`669 MB`** (All-in-one standalone .exe) | **Zero external dependencies** |
 | **CUDA Shared Libraries (`libcuda`, `libcudart`)** | Bundled / Linked (Breaks on AMD/Intel) | **`0 bytes`** (100% Hardware-Agnostic CPU) | **Runs on any Linux/Windows GPU** |
 | **Windows Shell & WSL Independence** | Depended on WSL / Git `bash.exe` | **Bundled `bin/sh/` MSYS runtime** | **Zero WSL / Hyper-V required** |
+| **External Video Player Requirement** | Required system `mpv` / `vlc` | **Built-in `hls.js` + localhost proxy** | **Zero external player required** |
 | **`/api/random` Latency** | `63.53 ms` ($O(N)$ random table scan) | **`0.36 ms – 0.48 ms`** ($O(1)$ in-memory rowid index) | **131.6x – 172.6x faster** |
 | **Fuzzy Search Query Latency** | `1,613.21 ms` (main event loop) | **`140.88 ms – 177.84 ms`** (off-thread `_fuzzy_match_worker`) | **10.3x – 11.4x faster** |
 | **FastAPI Event Loop Starvation** | `1,613.21 ms` (unresponsive server) | **`0.00 ms`** (`run_in_threadpool` worker) | **Zero event-loop blocking** |
@@ -88,14 +90,17 @@ KyōRenzu employs a multi-tiered architecture that strictly isolates the present
 ```mermaid
 flowchart TD
     subgraph Client ["Client Presentation Layer (Electron 44 + React 19)"]
-        UI["React 19 + Vite 6 UI\n(Glassmorphism / Recharts / Lucide)"]
+        UI["React 19 + Vite UI\n(Glassmorphism / Recharts / Lucide)"]
+        InAppPlayer["VideoPlayerModal (hls.js)\nWebVTT Subtitles & Auto-Scrobble"]
         OptState["Optimistic State Manager\n(Debounced 300ms Mutators)"]
         OTAIndicator["OTA Sync Status Indicator\n(Animated RefreshCw & Tooltip)"]
-        Electron["Electron Shell (main.js)\nTwo-Tier Process Supervisor\nLinux: Wayland/X11 | Windows: Win32"]
+        Electron["Electron Shell (main.js / preload.js)\nstream_player.js & desktop_integration.js\nLinux: Wayland/X11 | Windows: Win32"]
         
         UI --> OptState
+        UI --> InAppPlayer
         UI --> OTAIndicator
         Electron --> UI
+        Electron <-->|"contextBridge IPC"| InAppPlayer
     end
 
     subgraph Backend ["Application Gateway Layer (FastAPI api.py)"]
@@ -134,28 +139,25 @@ flowchart TD
         NpyEmbeddings --> LivePipeline
     end
 
-    subgraph Player ["Native GPU Streaming Pipeline (Linux & Windows)"]
-        AniCli["ani-cli Subprocess\n(Linux: Native POSIX sh\nWindows: Bundled bin/sh/bash.exe)"]
-        AutoSel["Frozen Binary Sub-Command\n(./dist/api/api --auto-select)\nHeadless ANSI Stripper + Ratio Matcher"]
-        MPV["mpv Media Player\n(Linux: Hardware VA-API / VDPAU\nWindows: Bundled bin/mpv.exe d3d11va)"]
-        IPC["Cross-Platform IPC Telemetry\n(Linux: Unix Socket $XDG_RUNTIME_DIR\nWindows: Named Pipe \\\\.\\pipe\\kyorenzu-mpv.pipe)"]
-        Scrobbler["MPV Scrobble Listener\n(Idempotent P >= 85% Auto-Scrobble)"]
+    subgraph Player ["Built-In Zero-Dependency Streaming Pipeline (Linux & Windows)"]
+        AniCli["ani-cli v5.2.4 (miruro.cx)\nANI_CLI_PLAYER=debug\n(Linux: /bin/sh | Windows: bin/sh/bash.exe)"]
+        StreamProxy["Localhost Stream Proxy (stream_player.js)\n127.0.0.1 Ephemeral Port\nHLS Master Synth + ASS/SRT to WebVTT"]
+        MPVFallback["Browser-Only Fallback (routes/playback.py)\nOptional mpv + IPC Socket / Named Pipe\n(Used only outside Electron)"]
 
-        AniCli --> AutoSel
-        AniCli --> MPV
-        MPV --> IPC
-        IPC --> Scrobbler
+        AniCli -->|"Debug Stream URLs"| StreamProxy
     end
 
     Client <-->|"REST HTTP / JSON (Dynamic Port)"| Backend
     Backend <-->|"run_in_threadpool"| ML
     Backend <-->|"Thread-Safe Pooled Conns"| Data
-    Backend -->|"Spawn & Supervise"| Player
+    Electron -->|"Spawn Debug Resolver"| AniCli
+    StreamProxy -->|"Proxied HLS + VTT"| InAppPlayer
+    InAppPlayer -->|"Scrobble at 85% via POST /api/user_library"| Backend
+    Backend -.->|"Standalone Browser Fallback"| MPVFallback
     OTAWorker -->|"Upsert Delta Records"| AnimeDB
     OTAWorker -->|"Stream Artwork"| CoversDir
     OTAWorker -->|"Dispatch Unembedded"| LivePipeline
     LivePipeline -->|"Atomic Persistence"| NpyEmbeddings
-    Scrobbler -->|"MAX episodes_watched"| UserDB
 ```
 
 ---
@@ -182,7 +184,7 @@ flowchart LR
     
     PipelineLinux --> PythonBinary["dist/api/api\n(243 MB Single Binary)"]
     PythonBinary --> ElectronBuilder["electron-builder --linux\n(SquashFS Compression)"]
-    ElectronBuilder --> FinalAppImage["dist/electron/KyoRenzu-1.0.0.AppImage\n(360 MB Total)"]
+    ElectronBuilder --> FinalAppImage["dist/electron/KyoRenzu-1.1.0.AppImage\n(~415 MB Total)"]
 ```
 
 ### 2. Windows Portable Single-Executable Pipeline
@@ -201,7 +203,7 @@ flowchart LR
     end
     
     PipelineWin --> WinElectronBuilder["electron-builder --win portable\n(7z / NSIS Compression)"]
-    WinElectronBuilder --> FinalWinExe["dist/electron/KyoRenzu-1.0.0.exe\n(669 MB All-In-One Standalone)"]
+    WinElectronBuilder --> FinalWinExe["dist/electron/KyoRenzu-1.1.0.exe\n(669 MB All-In-One Standalone)"]
 ```
 
 ### Key Engineering Hardening:
@@ -779,10 +781,24 @@ Returns top-N multimodal recommendations for a specific anime ID using in-memory
 
 ---
 
-### Native Video Streaming Endpoints
+### Built-In Electron IPC Bridges & Video Streaming Endpoints
 
-#### `GET /api/play`
-Spawns `ani-cli` and `mpv` to stream an episode with hardware acceleration, featuring autonomous Dub-to-Sub failover.
+#### Electron Preload Bridges (`preload.js`)
+When running inside the packaged Electron AppImage or Windows portable `.exe`, playback and Ubuntu launcher integration run directly over isolated `contextBridge` IPC channels:
+
+- **`window.__KYORENZU_PLAYER__.resolveStream({ title, altTitle, episode, dub, quality })`** → IPC `player:resolve-stream` ([stream_player.js](stream_player.js))
+  - Resolves all mirrors/qualities via bundled `ani-cli` (`v5.2.4`, `miruro.cx`) in `ANI_CLI_PLAYER=debug` mode (no external `mpv`/`vlc` required), retries with `altTitle` on no results, and falls back Dub → Sub on missing dub sources.
+  - Starts a localhost-only (`127.0.0.1`) HTTP proxy exposing:
+    - `GET /master/:sid/:idx.m3u8` — synthesizes HLS master playlists when audio is separate from video and rewrites variant playlists.
+    - `GET /proxy?sid=...&idx=...&url=...&kind=m3u8?` — injects `Referer`/`Origin`/`User-Agent`, rewrites `.m3u8` URIs, and streams segments with `Range` header forwarding.
+    - `GET /subtitle/:sid/:idx.vtt` — converts ASS/SSA (including `.jpeg`-disguised Aegisub files) and SRT subtitles to WebVTT on the fly.
+  - `VideoPlayerModal.tsx` handles mirror auto-failover, timestamp-preserving quality switching, and idempotent ≥85% auto-scrobbling via `POST /api/user_library`.
+- **`window.__KYORENZU_DESKTOP__`** → IPC `desktop-entry:status`, `desktop-entry:install`, `desktop-entry:remove` ([desktop_integration.js](desktop_integration.js))
+  - Strictly gated to **Ubuntu Linux (`ID=ubuntu`)** running as an **AppImage (`$APPIMAGE` exists)**.
+  - Creates/removes `~/.local/share/applications/kyorenzu.desktop` (mode `0755`, `Exec="<path-to-AppImage>" --no-sandbox %U`, FreeDesktop-escaped) and extracts/removes `~/.local/share/icons/hicolor/512x512/apps/kyorenzu.png`, refreshing desktop/icon caches best-effort.
+
+#### Standalone Browser Fallback: `GET /api/play`
+Used only when running the React UI in a standalone browser without Electron. Spawns `ani-cli` and external `mpv` to stream an episode with hardware acceleration, featuring autonomous Dub-to-Sub failover.
 - **Query Parameters**:
   - `title` (string, required): Canonical anime title.
   - `episode` (integer, required): Target episode number (strictly upper-bound clamped to total episodes).
@@ -949,10 +965,10 @@ KyōRenzu on Windows is packaged as a single, self-contained portable executable
 - **Zero Installation**: Does not require an installer, Python, Git for Windows, or admin rights.
 - **Zero WSL Dependency**: Runs 100% natively on Windows without requiring Windows Subsystem for Linux (WSL) or CPU virtualization.
 
-📥 **[Download KyoRenzu 1.0.0 Windows Portable .exe (Google Drive)](https://drive.google.com/file/d/1t8IdypsmyM74j0bjyOQ3fJxx3ezjOlzq/view?usp=sharing)**
+📥 **[Download KyoRenzu 1.1.0 Windows Portable .exe (Google Drive)](https://drive.google.com/file/d/1t8IdypsmyM74j0bjyOQ3fJxx3ezjOlzq/view?usp=sharing)**
 
 ```text
-1. Download and double-click KyoRenzu-1.0.0.exe
+1. Download and double-click KyoRenzu-1.1.0.exe
 2. If Windows SmartScreen appears ("Windows protected your PC"), click "More info" -> "Run anyway"
 3. The app initializes, opens the UI, and starts streaming immediately!
 ```
@@ -962,15 +978,17 @@ KyōRenzu on Windows is packaged as a single, self-contained portable executable
 ### 2. Linux (Portable AppImage)
 Distributed as a self-contained portable AppImage. On first execution, it automatically initializes data directories and hydrates database, embeddings, and cover assets directly into `~/.local/share/KyoRenzu/`.
 
+- **Zero External Player Required**: Plays 1080p HLS streams and subtitles directly inside the built-in `hls.js` cinema player — no need to install `mpv` or `vlc`.
+- **1-Click Ubuntu `.desktop` Integration**: On Ubuntu AppImage launches, a **Create `.desktop` / Remove `.desktop`** button appears in the top header, mobile menu, and Command Palette (`Ctrl+K`) to add or remove the app from your Ubuntu application launcher (with persistent icon extraction).
 - **Display Server Support**: Supports both native Wayland and X11 sessions via Chromium Ozone Auto.
 - **Hardware-Agnostic**: CPU-only PyTorch runtimes guarantee zero CUDA driver crashes across Intel, AMD Radeon, and NVIDIA hardware.
 
-📥 **[Download KyoRenzu 1.0.0 AppImage (Google Drive)](https://drive.google.com/file/d/1y30DBVgbrYs2AEDvW1fh2fF_XaIuC7-A/view?usp=sharing)**
+📥 **[Download KyoRenzu 1.1.0 AppImage (Google Drive)](https://drive.google.com/file/d/10lPtNyPmdk7oUmDQqzRKsAm4YsP_W4fJ/view?usp=sharing)**
 
 ```bash
 # Make binary executable and launch
-chmod +x KyoRenzu-1.0.0.AppImage
-./KyoRenzu-1.0.0.AppImage
+chmod +x KyoRenzu-1.1.0.AppImage
+./KyoRenzu-1.1.0.AppImage
 ```
 
 ---
@@ -984,7 +1002,7 @@ chmod +x KyoRenzu-1.0.0.AppImage
 | **Operating System** | Ubuntu 20.04+, Debian 12+, Arch, Fedora | Windows 10 or Windows 11 (64-bit) |
 | **Node.js** | v18.0.0+ and `npm` | v18.0.0+ and `npm` ([nodejs.org](https://nodejs.org/)) |
 | **Python** | 3.10, 3.11, or 3.12 | 3.10, 3.11, or 3.12 ([python.org](https://www.python.org/)) |
-| **Media Player** | `mpv` (`sudo apt install mpv` / `pacman -S mpv`) | Handled automatically (bundled into `bin/mpv.exe`) |
+| **Media Player** | None required (built-in `hls.js` player; optional `mpv` only for browser-only mode) | None required (built-in `hls.js` player; `bin/mpv.exe` also bundled for fallback) |
 | **POSIX Shell** | Native `bash`, `sed`, `grep`, `awk`, `curl` | Handled automatically (bundled into `bin/sh/`) |
 
 ---
@@ -1085,7 +1103,7 @@ call npm run build:react
 call npm run build:electron:win
 ```
 The resulting portable executable will be generated at:
-`dist\electron\KyoRenzu-1.0.0.exe`
+`dist\electron\KyoRenzu-1.1.0.exe`
 
 #### Option B: Linux (Automated Packaging Pipeline)
 ```bash
@@ -1101,11 +1119,11 @@ npm run build:react
 # 3. Compile slim hardware-agnostic CPU Python binary (~1.5 mins, 243 MB)
 npm run build:python
 
-# 4. Package Linux .AppImage via electron-builder (360 MB total)
+# 4. Package Linux .AppImage via electron-builder (~415 MB total)
 npm run build:electron
 ```
 The resulting standalone AppImage will be generated at:
-`dist/electron/KyoRenzu-1.0.0.AppImage`
+`dist/electron/KyoRenzu-1.1.0.AppImage`
 
 ---
 
@@ -1113,7 +1131,13 @@ The resulting standalone AppImage will be generated at:
 
 ```text
 KyoRenzu/
-├── api.py                     # FastAPI gateway, dynamic port binding, supervisor registry, MPV IPC listener
+├── api.py                     # FastAPI entrypoint, CORS, static mounts, router registration
+├── backend_state.py           # Shared caches, OTA sync worker, subprocess supervisor registry
+├── routes/                    # Modular FastAPI route handlers
+│   ├── discover.py            # /api/recommend, /api/search, /api/random, /api/studios, settings
+│   ├── library.py             # /api/user_library, batch updates, Taste DNA insights, import/export
+│   ├── ota.py                 # /api/system/status, /api/system/ota-status, /api/system/ota-sync
+│   └── playback.py            # Browser-mode fallback /api/play, /api/play/status (mpv IPC)
 ├── api.spec                   # Hardened PyInstaller spec (CPU Torchvision ops, symbol stripping, excludes)
 ├── auto_selector.py           # Headless ANSI-stripping menu matcher for ani-cli automation
 ├── build_windows_portable.bat # Automated 1-click Windows build script (venv, MPV, POSIX shell, PyInstaller, Electron)
@@ -1121,26 +1145,39 @@ KyoRenzu/
 ├── recommender.py             # Multimodal ML engine: CLIP, MiniLM, CLAP, Genre Correlation, Vectorized MMR
 ├── input_parser.py            # User watchlist fuzzy matching and lazy-loaded title resolution parser
 ├── mal_scraper.py             # Async multiprocessing scraper (AniList GraphQL -> Jikan MAL -> Kitsu)
-├── main.js                    # Electron runtime, dynamic port negotiation, Ozone Wayland, two-tier teardown
+├── main.js                    # Electron runtime, dynamic port negotiation, IPC handlers, proxy/backend teardown
+├── preload.js                 # Hardened contextBridge exposing API base, __KYORENZU_PLAYER__, __KYORENZU_DESKTOP__
+├── stream_player.js           # Zero-dependency ani-cli debug resolver, localhost HLS proxy & ASS/SRT->VTT converter
+├── desktop_integration.js     # Ubuntu-only AppImage .desktop shortcut create/remove helper & icon extractor
 ├── package.json               # Root electron configuration and build scripts (build:electron, build:electron:win)
 ├── requirements.txt           # Python backend dependencies (torch, transformers, rapidfuzz, fastapi)
 ├── test_verification_suite.py # Automated 11-test reliability, latency, and numerical safety benchmark suite
 │
 ├── bin/                       # PORTABLE RUNTIME BINARIES (Windows Distribution)
-│   ├── mpv.exe                # Bundled standalone MPV media player with d3d11va acceleration
-│   └── sh/                    # Bundled standalone POSIX shell runtime (bash.exe, sed, grep, awk, curl, DLLs)
+│   ├── mpv.exe                # Bundled optional MPV media player (browser-mode fallback)
+│   └── sh/                    # Bundled standalone POSIX shell runtime (bash.exe, sed, grep, awk, curl, mv, DLLs)
 │
-├── ani-cli-master/            # INCLUDED SUBMODULE: POSIX bash anime scraper & video extraction engine
-│   └── ani-cli                # Core video stream resolver executable
+├── ani-cli-master/            # Vendored POSIX anime stream resolver (v5.2.4, miruro.cx, headless-patched)
+│   └── ani-cli                # Core video stream resolver executable (LF endings, Ubuntu + Windows patches)
 │
-├── web/                       # React 19 + Vite 6 Single Page Application
+├── web/                       # React 19 + Vite Single Page Application
 │   ├── index.html             # HTML entry point with glassmorphism meta tags
-│   ├── package.json           # Frontend dependencies (lucide-react, recharts)
+│   ├── package.json           # Frontend dependencies (hls.js, lucide-react, recharts)
 │   ├── vite.config.ts         # Vite build configuration
 │   └── src/
-│       ├── App.tsx            # Main application UI, debounced optimistic quick +1 mutators, modal controllers
+│       ├── App.tsx            # App shell, navigation, optimistic state, player/desktop IPC integration
+│       ├── types.ts           # Shared TypeScript types, themes, API/Electron bridge helpers
 │       ├── main.tsx           # React DOM root hydration
-│       └── index.css          # Curated dark-mode design system, glassmorphic tokens, and micro-animations
+│       ├── index.css          # Curated dark-mode design system, player styling, glassmorphic tokens
+│       └── components/
+│           ├── VideoPlayerModal.tsx # Built-in hls.js player (mirror failover, VTT subs, 85% scrobble)
+│           ├── AnimeDetailModal.tsx # Detail modal, episode chunks/filter, Sub/Dub & quality selectors
+│           ├── CommandPalette.tsx   # Global Ctrl+K / '/' quick launcher & Ubuntu .desktop action
+│           ├── DiscoverView.tsx     # AI Discover Studio (seeds, weights, presets, filters)
+│           ├── LibraryView.tsx      # Library 2.0 (List/Grid/AniChart, filters, batch actions)
+│           ├── SearchView.tsx       # Full catalog search & studio/season/genre filtering
+│           ├── StatsModal.tsx       # Taste DNA radar chart & backlog prioritization hub
+│           └── ThemeModal.tsx       # 13-theme Color Aesthetic Studio selector
 │
 ├── gui.py                     # Standalone Gradio ML discovery interface for browser-only research
 ├── embed_covers.py            # Offline batch processor: OpenAI CLIP cover art embeddings
@@ -1155,17 +1192,18 @@ KyoRenzu/
 
 KyōRenzu's architecture is anchored by twelve non-negotiable engineering mandates:
 
-1. **Idempotent & Episode-Aware MPV Scrobbling**: Progress listener strictly bounds database updates to once per episode launch via session-scoped `has_scrobbled` flags, incrementing with `MAX(episodes_watched, played_episode)`.
-2. **Cross-Platform Two-Tier Subprocess Teardown**: 
-   - *Linux*: Isolates `ani-cli` in a dedicated session PGID (`os.setsid`) and guarantees teardown via Python `lifespan`/`atexit` hooks and Electron `process.kill(-pid, 'SIGTERM')`.
+1. **Idempotent & Episode-Aware Scrobbling**: Both the built-in `hls.js` player (`scrobbledRef`) and the browser-mode MPV progress listener (`has_scrobbled`) strictly bound database updates to once per episode launch at ≥85% progress, incrementing with `MAX(episodes_watched, played_episode)`.
+2. **Cross-Platform Two-Tier Subprocess & Proxy Teardown**: 
+   - *Electron Main*: Stops the localhost HLS/subtitle proxy cleanly via `stopStreamProxy()` on `window-all-closed`, `before-quit`, `SIGINT`, and `SIGTERM`.
+   - *Linux*: Isolates subprocesses in a dedicated session PGID (`os.setsid`) and guarantees teardown via Python `lifespan`/`atexit` hooks and Electron `process.kill(-pid, 'SIGTERM')`.
    - *Windows*: Employs Windows process tree termination (`taskkill /F /T /PID`) and graceful Named Pipe teardown on application exit, preventing orphaned `mpv.exe` or `bash.exe` processes.
 3. **OTA Cache Coherency**: Thread-safe `refresh_memory_caches` hook instantly propagates background AniList sync records into in-memory search choices and candidate matrices without server restart.
 4. **Thread-Safe SQLite Concurrency**: `WAL` journal mode enabled globally with 5000ms busy timeouts and strictly scoped per-request/per-thread connections.
 5. **Vectorized MMR Numerical Stability**: Pre-normalization norm floor ($\epsilon = 10^{-12}$) guarantees zero `NaN` contamination during dot-product matrix multiplication.
 6. **Debounced Optimistic UI Updates**: Client applies optimistic UI state immediately with a 300ms trailing debounce sending exact target integers, eliminating race conditions.
-7. **Cross-Platform Stream Player & Shell Isolation**:
-   - On Linux, utilizes native system `mpv` and Unix domain sockets (`$XDG_RUNTIME_DIR/kyorenzu-mpv.sock`).
-   - On Windows, uses bundled `bin/mpv.exe` and bundles a standalone POSIX shell in `bin/sh/bash.exe`. Explicitly blocks `C:\Windows\System32\bash.exe` to isolate the app from broken WSL installations and ensures `ANI_CLI_PLAYER="mpv.exe"` is injected into subprocess environments.
+7. **Zero-External-Player Built-In HLS Engine & Shell Isolation**:
+   - In Electron desktop builds (Linux AppImage & Windows Portable), `stream_player.js` resolves streams via `ani-cli` (`ANI_CLI_PLAYER=debug`) and serves proxied HLS playlists plus converted WebVTT subtitles to `VideoPlayerModal.tsx` (`hls.js`), eliminating any external `mpv`/`vlc` requirement.
+   - On Linux, invokes `ani-cli` via `/bin/sh` to prevent `noexec` failures on read-only AppImage mounts; on Windows, bundles a standalone POSIX shell in `bin/sh/` (including `mv.exe` plus an in-script `cat`+`rm` fallback) and explicitly blocks `C:\Windows\System32\bash.exe` WSL stubs.
 8. **Hardware-Agnostic CPU Portability**: The packaged distributions are strictly bound to CPU-only PyTorch runtimes with symbol-stripped shared libraries and dynamic port negotiation, ensuring zero CUDA driver dependencies and flawless execution across NVIDIA, AMD, and Intel GPUs on both Wayland, X11, and Windows sessions.
 9. **Autonomous Audio Track Failover & Stream Sanitization**: Playback invocations requesting English dub tracks automatically intercept provider source exhaustion (`"No sources found for dub!"`) and immediately re-trigger in Sub mode with zero UI crashes or blocking dialogs, while all stderr/stdout streams undergo two-tier ECMA-48/VT100 escape sequence cleansing (`\x1b[...]`, cursor repositioning, orphaned brackets) for human-readable notifications.
 10. **Rigid Media Geometry & Local-First Asset Resolution**: In-memory catalog joins in `/api/user_library` prioritize local disk caches in `$COVERS_DIR` over transient third-party CDN/S3 signatures, while frontend list items strictly isolate image elements within `56px x 80px` CSS-constrained wrappers featuring glass placeholders (`<ImageIcon />`) and broken-image suppression (`alt=""`, `onError` display hiding) that completely prevents broken media text bleeding or layout deformation.

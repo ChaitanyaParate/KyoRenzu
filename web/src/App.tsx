@@ -2,7 +2,8 @@ import { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import {
   Sparkles, Search, Image as ImageIcon, Home, Library, Bell, Menu, Play, Info, X,
   Type, Tv, MonitorPlay, ArrowDownWideNarrow, Download, Shuffle, Users, User, Compass,
-  AlertCircle, RefreshCw, Palette, ShieldCheck, ShieldAlert, ChevronLeft, ChevronRight, Flame, Star
+  AlertCircle, RefreshCw, Palette, ShieldCheck, ShieldAlert, ChevronLeft, ChevronRight, Flame, Star,
+  Monitor, Trash2
 } from 'lucide-react';
 import './index.css';
 import {
@@ -12,8 +13,10 @@ import {
   CURATED_AESTHETICS,
   cleanSynopsis,
   cleanErrorMessage,
+  getDesktopBridge,
+  getPlayerBridge,
 } from './types';
-import type { ThemeId, AnimeRecommendation, CustomPreset, CategoryRow } from './types';
+import type { ThemeId, AnimeRecommendation, CustomPreset, CategoryRow, DesktopEntryStatus, PlayerModalState } from './types';
 import CommandPalette from './components/CommandPalette';
 
 const StatsModal = lazy(() => import('./components/StatsModal'));
@@ -22,6 +25,7 @@ const AnimeDetailModal = lazy(() => import('./components/AnimeDetailModal'));
 const DiscoverView = lazy(() => import('./components/DiscoverView'));
 const SearchView = lazy(() => import('./components/SearchView'));
 const LibraryView = lazy(() => import('./components/LibraryView'));
+const VideoPlayerModal = lazy(() => import('./components/VideoPlayerModal'));
 
 export { THEMES, API_BASE, resolveMediaUrl, CURATED_AESTHETICS };
 
@@ -108,6 +112,58 @@ function App() {
   });
   const [isSyncingOta, setIsSyncingOta] = useState(false);
 
+  // Ubuntu AppImage .desktop Shortcut State
+  const [desktopEntry, setDesktopEntry] = useState<DesktopEntryStatus | null>(null);
+  const [desktopEntryBusy, setDesktopEntryBusy] = useState(false);
+
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge) return;
+    let cancelled = false;
+    const refreshStatus = () => {
+      bridge.getStatus()
+        .then(status => {
+          if (!cancelled) setDesktopEntry(status);
+        })
+        .catch(() => {
+          if (!cancelled) setDesktopEntry(null);
+        });
+    };
+    refreshStatus();
+    window.addEventListener('focus', refreshStatus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', refreshStatus);
+    };
+  }, []);
+
+  const toggleDesktopEntry = async () => {
+    const bridge = getDesktopBridge();
+    if (!bridge || !desktopEntry?.supported || desktopEntryBusy) return;
+    setDesktopEntryBusy(true);
+    const removing = desktopEntry.installed;
+    try {
+      const res = removing ? await bridge.remove() : await bridge.install();
+      if (res?.status) {
+        setDesktopEntry(res.status);
+      }
+      if (res?.ok) {
+        setToastMessage(
+          removing
+            ? 'Removed Ubuntu launcher shortcut (kyorenzu.desktop)'
+            : 'Created Ubuntu launcher shortcut (~/.local/share/applications/kyorenzu.desktop)'
+        );
+      } else {
+        setToastMessage(`Failed to update .desktop file: ${res?.error || 'Unknown error'}`);
+      }
+    } catch (err: any) {
+      setToastMessage(`Failed to update .desktop file: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setDesktopEntryBusy(false);
+      setTimeout(() => setToastMessage(null), 3500);
+    }
+  };
+
   // Home Feed State
   const [libraryLoading, setLibraryLoading] = useState(true);
   const [heroAnimes, setHeroAnimes] = useState<AnimeRecommendation[]>([]);
@@ -122,6 +178,8 @@ function App() {
 
   // Video Player State
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [inAppPlayer, setInAppPlayer] = useState<PlayerModalState | null>(null);
+  const playerRequestIdRef = useRef(0);
   const [isDub, setIsDub] = useState(false);
   const [quality, setQuality] = useState('best');
   const [provider] = useState('anidb');
@@ -252,6 +310,7 @@ function App() {
   const seedInputContainerRef = useRef<HTMLDivElement>(null);
 
   const hasOpenModal = Boolean(
+    inAppPlayer ||
     showCommandPalette ||
     errorMessage ||
     videoUrl ||
@@ -288,6 +347,11 @@ function App() {
       }
 
       if (e.key === 'Escape') {
+        if (inAppPlayer) {
+          playerRequestIdRef.current++;
+          setInAppPlayer(null);
+          return;
+        }
         if (showCommandPalette) { setShowCommandPalette(false); return; }
         if (errorMessage) { setErrorMessage(null); return; }
         if (videoUrl) { setVideoUrl(null); return; }
@@ -305,6 +369,7 @@ function App() {
     return () => window.removeEventListener('keydown', handleGlobalKey);
   }, [
     hasOpenModal,
+    inAppPlayer,
     showCommandPalette,
     errorMessage,
     videoUrl,
@@ -1090,11 +1155,125 @@ function App() {
     }
   };
 
-  const playEpisode = async (title: string, alt_title: string | null, episode: number, mal_id?: number) => {
+  const handleScrobbleEpisode = async (mal_id: number, episode: number) => {
+    const existing = userLibrary.find(item => item.mal_id === mal_id);
+    const totalEps =
+      existing?.total_episodes ||
+      (selectedAnime && selectedAnime.mal_id === mal_id ? (dynamicEpisodes || selectedAnime.episodes || 0) : 0);
+    const rawNext = Math.max(existing?.episodes_watched || 0, episode);
+    const nextWatched = totalEps > 0 ? Math.min(rawNext, totalEps) : rawNext;
+    const status =
+      totalEps > 0 && nextWatched >= totalEps
+        ? 'Completed'
+        : existing?.status === 'Completed'
+          ? 'Completed'
+          : 'Watching';
+
+    setUserLibrary(prev => prev.map(item =>
+      item.mal_id === mal_id ? { ...item, episodes_watched: nextWatched, status } : item
+    ));
+    if (selectedAnime && selectedAnime.mal_id === mal_id) {
+      setSelectedAnime((prev: any) => prev ? { ...prev, episodes_watched: nextWatched, status } : prev);
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/api/user_library`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mal_id, episodes_watched: nextWatched, status }),
+      });
+      if (response.ok) {
+        fetchUserLibrary();
+        setToastMessage(`✓ Auto-scrobbled Episode ${episode}`);
+        setTimeout(() => setToastMessage(null), 3000);
+      }
+    } catch (err) {
+      console.error('Auto-scrobble failed:', err);
+    }
+  };
+
+  const playEpisode = async (
+    title: string,
+    alt_title: string | null,
+    episode: number,
+    mal_id?: number,
+    overrideDub?: boolean
+  ) => {
+    const targetMalId = mal_id || (selectedAnime && (selectedAnime.title === title || selectedAnime.title_original === alt_title) ? selectedAnime.mal_id : undefined);
+    const effectiveDub = overrideDub !== undefined ? overrideDub : isDub;
+    const playerBridge = getPlayerBridge();
+
+    // Built-in zero-dependency Electron HLS player
+    if (playerBridge) {
+      const reqId = ++playerRequestIdRef.current;
+      const libItem = targetMalId ? userLibrary.find(item => item.mal_id === targetMalId) : undefined;
+      const totalEpisodes =
+        libItem?.total_episodes ||
+        (selectedAnime && targetMalId && selectedAnime.mal_id === targetMalId
+          ? (dynamicEpisodes || selectedAnime.episodes || null)
+          : null);
+
+      setInAppPlayer({
+        title,
+        altTitle: alt_title,
+        episode,
+        totalEpisodes,
+        malId: targetMalId,
+        dub: effectiveDub,
+        loading: true,
+        statusText: `Finding ${effectiveDub ? 'Dub' : 'Sub'} streams for ${title} Ep ${episode}...`,
+        error: null,
+        streams: [],
+        initialStreamIndex: 0,
+        fallbackToSub: false,
+      });
+
+      try {
+        const res = await playerBridge.resolveStream({
+          title,
+          altTitle: alt_title,
+          episode,
+          dub: effectiveDub,
+          quality,
+        });
+        if (reqId !== playerRequestIdRef.current) return;
+
+        if (res && res.ok && res.streams && res.streams.length > 0) {
+          setInAppPlayer(prev => prev ? {
+            ...prev,
+            loading: false,
+            error: null,
+            dub: res.dub !== undefined ? res.dub : effectiveDub,
+            fallbackToSub: Boolean(res.fallbackToSub),
+            streams: res.streams || [],
+            initialStreamIndex: res.selectedIndex ?? 0,
+          } : null);
+          if (res.fallbackToSub) {
+            setToastMessage('Dub unavailable — switched to Sub');
+            setTimeout(() => setToastMessage(null), 3500);
+          }
+        } else {
+          setInAppPlayer(prev => prev ? {
+            ...prev,
+            loading: false,
+            error: cleanErrorMessage(res?.error || 'Failed to resolve stream.'),
+          } : null);
+        }
+      } catch (err: any) {
+        if (reqId !== playerRequestIdRef.current) return;
+        setInAppPlayer(prev => prev ? {
+          ...prev,
+          loading: false,
+          error: cleanErrorMessage(err?.message || 'Failed to resolve stream.'),
+        } : null);
+      }
+      return;
+    }
+
+    // Fallback for standalone browser mode (external backend player)
     setToastMessage(`Searching provider for ${title} Ep ${episode}...`);
     try {
-      const targetMalId = mal_id || (selectedAnime && (selectedAnime.title === title || selectedAnime.title_original === alt_title) ? selectedAnime.mal_id : '');
-      const response = await fetch(`${API_BASE}/api/play?title=${encodeURIComponent(title)}&alt_title=${alt_title ? encodeURIComponent(alt_title) : ''}&episode=${episode}&dub=${isDub}&quality=${quality}&provider=${provider}${targetMalId ? `&mal_id=${targetMalId}` : ''}`);
+      const response = await fetch(`${API_BASE}/api/play?title=${encodeURIComponent(title)}&alt_title=${alt_title ? encodeURIComponent(alt_title) : ''}&episode=${episode}&dub=${effectiveDub}&quality=${quality}&provider=${provider}${targetMalId ? `&mal_id=${targetMalId}` : ''}`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Failed to launch');
       if (data.fallback_to_sub) {
@@ -1640,6 +1819,67 @@ function App() {
               </span>
             </div>
 
+            {desktopEntry?.supported && (
+              <div
+                className={`header-action desktop-entry-action ${desktopEntry.installed ? 'installed' : ''}`}
+                title={
+                  desktopEntry.installed
+                    ? desktopEntry.pathMatchesCurrent
+                      ? 'Remove Ubuntu application launcher (~/.local/share/applications/kyorenzu.desktop)'
+                      : 'Existing .desktop points to a different AppImage path — click to remove it'
+                    : 'Create Ubuntu application launcher (.desktop) for this AppImage'
+                }
+                onClick={toggleDesktopEntry}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: desktopEntryBusy ? 'wait' : 'pointer',
+                  padding: '4px 10px',
+                  borderRadius: '8px',
+                  background: desktopEntry.installed
+                    ? desktopEntry.pathMatchesCurrent
+                      ? 'rgba(16, 185, 129, 0.12)'
+                      : 'rgba(245, 158, 11, 0.14)'
+                    : 'var(--bg-glass-subtle)',
+                  border: desktopEntry.installed
+                    ? desktopEntry.pathMatchesCurrent
+                      ? '1px solid rgba(16, 185, 129, 0.45)'
+                      : '1px solid rgba(245, 158, 11, 0.5)'
+                    : '1px solid var(--border-specular)',
+                  opacity: desktopEntryBusy ? 0.65 : 1,
+                  pointerEvents: desktopEntryBusy ? 'none' : 'auto',
+                  transition: 'all 0.2s ease',
+                  marginRight: '4px'
+                }}
+              >
+                {desktopEntry.installed ? (
+                  <Trash2
+                    size={14}
+                    style={{ color: desktopEntry.pathMatchesCurrent ? '#10B981' : '#F59E0B' }}
+                  />
+                ) : (
+                  <Monitor size={14} style={{ color: 'var(--accent-secondary)' }} />
+                )}
+                <span style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 500,
+                  color: desktopEntry.installed
+                    ? desktopEntry.pathMatchesCurrent
+                      ? '#34D399'
+                      : '#FBBF24'
+                    : 'var(--text-secondary)',
+                  whiteSpace: 'nowrap'
+                }}>
+                  {desktopEntryBusy
+                    ? 'Updating...'
+                    : desktopEntry.installed
+                      ? 'Remove .desktop'
+                      : 'Create .desktop'}
+                </span>
+              </div>
+            )}
+
             <div className="header-action" title="Random Anime" onClick={handleRandomAnime}>
               <Shuffle size={20} />
             </div>
@@ -1731,6 +1971,20 @@ function App() {
               <div className="mobile-nav-link" onClick={() => { setShowThemeModal(true); setIsSidebarExpanded(false); }}>
                 <Palette size={20} /> Themes
               </div>
+              {desktopEntry?.supported && (
+                <div
+                  className="mobile-nav-link"
+                  onClick={() => {
+                    if (!desktopEntryBusy) {
+                      toggleDesktopEntry();
+                    }
+                    setIsSidebarExpanded(false);
+                  }}
+                >
+                  {desktopEntry.installed ? <Trash2 size={20} /> : <Monitor size={20} />}
+                  {desktopEntry.installed ? 'Remove .desktop' : 'Create .desktop'}
+                </div>
+              )}
             </nav>
           </div>
         </div>
@@ -2305,6 +2559,38 @@ function App() {
               onClose={() => setShowThemeModal(false)}
             />
           )}
+
+          {inAppPlayer && (
+            <VideoPlayerModal
+              title={inAppPlayer.title}
+              altTitle={inAppPlayer.altTitle}
+              episode={inAppPlayer.episode}
+              totalEpisodes={inAppPlayer.totalEpisodes}
+              malId={inAppPlayer.malId}
+              dub={inAppPlayer.dub}
+              loading={inAppPlayer.loading}
+              statusText={inAppPlayer.statusText}
+              error={inAppPlayer.error}
+              streams={inAppPlayer.streams}
+              initialStreamIndex={inAppPlayer.initialStreamIndex}
+              fallbackToSub={inAppPlayer.fallbackToSub}
+              onClose={() => {
+                playerRequestIdRef.current++;
+                setInAppPlayer(null);
+              }}
+              onChangeEpisode={(nextEp) => {
+                playEpisode(inAppPlayer.title, inAppPlayer.altTitle || null, nextEp, inAppPlayer.malId, inAppPlayer.dub);
+              }}
+              onToggleDub={(nextDub) => {
+                setIsDub(nextDub);
+                playEpisode(inAppPlayer.title, inAppPlayer.altTitle || null, inAppPlayer.episode, inAppPlayer.malId, nextDub);
+              }}
+              onRetry={() => {
+                playEpisode(inAppPlayer.title, inAppPlayer.altTitle || null, inAppPlayer.episode, inAppPlayer.malId, inAppPlayer.dub);
+              }}
+              onScrobble={handleScrobbleEpisode}
+            />
+          )}
         </Suspense>
       </main>
 
@@ -2326,6 +2612,9 @@ function App() {
           setActiveTab('search');
           executeSearch(1, true, q);
         }}
+        desktopEntrySupported={Boolean(desktopEntry?.supported)}
+        desktopEntryInstalled={Boolean(desktopEntry?.installed)}
+        onToggleDesktopEntry={toggleDesktopEntry}
       />
 
       {/* Unique Anime Pop Up */}

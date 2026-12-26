@@ -57,7 +57,7 @@ REM 2.6 Ensure Standalone POSIX Shell Runtime is present in bin/ and bin/sh/
 echo [2.6/5] Configuring standalone POSIX shell runtime in bin\sh...
 if not exist "bin\sh" mkdir bin\sh
 if exist "C:\Program Files\Git\usr\bin\bash.exe" (
-    for %%F in (bash.exe sh.exe sed.exe grep.exe awk.exe gawk.exe cat.exe cut.exe tr.exe head.exe tail.exe wc.exe printf.exe find.exe sort.exe uniq.exe nl.exe which.exe uname.exe mkdir.exe base64.exe od.exe tput.exe rm.exe date.exe sleep.exe msys-2.0.dll msys-pcre-1.dll msys-pcre2-8-0.dll msys-intl-8.dll msys-iconv-2.dll msys-gcc_s-seh-1.dll msys-readline8.dll msys-ncursesw6.dll msys-crypto-3.dll msys-ssl-3.dll msys-z.dll msys-zstd-1.dll msys-gmp-10.dll msys-mpfr-6.dll msys-psl-5.dll msys-idn2-0.dll msys-unistring-5.dll) do (
+    for %%F in (bash.exe sh.exe sed.exe grep.exe awk.exe gawk.exe cat.exe cut.exe tr.exe head.exe tail.exe wc.exe printf.exe find.exe sort.exe uniq.exe nl.exe which.exe uname.exe mkdir.exe base64.exe od.exe tput.exe rm.exe mv.exe date.exe sleep.exe msys-2.0.dll msys-pcre-1.dll msys-pcre2-8-0.dll msys-intl-8.dll msys-iconv-2.dll msys-gcc_s-seh-1.dll msys-readline8.dll msys-ncursesw6.dll msys-crypto-3.dll msys-ssl-3.dll msys-z.dll msys-zstd-1.dll msys-gmp-10.dll msys-mpfr-6.dll msys-psl-5.dll msys-idn2-0.dll msys-unistring-5.dll) do (
         if exist "C:\Program Files\Git\usr\bin\%%F" (
             if not exist "bin\sh\%%F" copy /y "C:\Program Files\Git\usr\bin\%%F" "bin\sh\" >nul
             if not exist "bin\%%F" copy /y "C:\Program Files\Git\usr\bin\%%F" "bin\" >nul
@@ -132,5 +132,5 @@ if errorlevel 1 (
 
 echo =====================================================================
 echo  BUILD SUCCESSFUL!
-echo  Portable Executable: dist\electron\KyoRenzu-1.0.0.exe
+echo  Portable Executable: dist\electron\KyoRenzu-1.1.0.exe
 echo =====================================================================

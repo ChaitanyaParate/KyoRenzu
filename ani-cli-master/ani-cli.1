@@ -9,7 +9,7 @@ A shell script to browse and search anime from the command-line.
 .PD 0
 .P
 .PD
-This tool scrapes the site hianime.
+This tool scrapes Miruro for anime and streaming links.
 .PD 0
 .P
 .PD
@@ -84,8 +84,14 @@ Controls the scraped media's mode, valid options are sub or dub. Default is sub.
 \fBANI_CLI_DOWNLOAD_DIR\fR
 Controls the directory where files are downloaded. Default is the current dir.
 .TP
+\fBANI_CLI_TMP_DIR\fR
+Controls the directory where yt-dlp keeps temporary fragments while downloading. Default is the download directory. Relative paths are resolved against the download directory, not the current dir; use an absolute path to put fragments elsewhere. Set it to a tmpfs path such as /dev/shm to reduce disk writes. Needs enough space for one episode. Only used when downloading with yt-dlp.
+.TP
 \fBANI_CLI_QUALITY\fR
 Controls the scraped media's quality, a resolution such as 1080, or worst/best. Default is best.
+.TP
+\fBANI_CLI_EXACT\fR
+Controls whether only anime titles that exactly match the query are selected (case-insensitive). Can be 0 (disabled) or 1 (enabled). Default is 0.
 .TP
 \fBANI_CLI_PLAYER\fR
 Sets the player ani-cli uses. Can be debug (print links), download (equivalent to -d), android_mpv (apk and am start), android_vlc (apk and am start), catt (for streaming to tv), or any player that can play urls. For defaults see working without arguments.
