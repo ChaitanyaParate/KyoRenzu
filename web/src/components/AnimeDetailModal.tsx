@@ -22,6 +22,8 @@ interface AnimeDetailModalProps {
   onToggleFavorite: (malId: number, currentFav?: number) => void;
   onUpdateLibraryItem: (malId: number, updates: any) => void;
   onDeleteLibraryItem: (malId: number) => void;
+  canSecretStash?: boolean;
+  onSecretStash?: (anime: any, existingLibItem?: any) => void;
 }
 
 export default function AnimeDetailModal({
@@ -44,6 +46,8 @@ export default function AnimeDetailModal({
   onToggleFavorite,
   onUpdateLibraryItem,
   onDeleteLibraryItem,
+  canSecretStash = false,
+  onSecretStash,
 }: AnimeDetailModalProps) {
   const libItem = userLibrary.find(item => item.mal_id === selectedAnime.mal_id);
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
@@ -137,7 +141,17 @@ export default function AnimeDetailModal({
                 <Play size={18} fill="currentColor" /> {watchedCount > 0 ? `Resume Ep ${nextUpEp}` : 'Watch Now'}
               </button>
               {!libItem && (
-                <button className="anikoto-btn-secondary" onClick={() => onAddToLibrary(selectedAnime)}>
+                <button
+                  className="anikoto-btn-secondary"
+                  onClick={(e) => {
+                    if (e.shiftKey && canSecretStash && onSecretStash) {
+                      e.preventDefault();
+                      onSecretStash(selectedAnime);
+                      return;
+                    }
+                    onAddToLibrary(selectedAnime);
+                  }}
+                >
                   <Library size={18} /> Add to Library
                 </button>
               )}
@@ -149,7 +163,15 @@ export default function AnimeDetailModal({
             {libItem && (
               <div style={{ marginTop: '16px', background: 'rgba(255,255,255,0.05)', padding: '12px', borderRadius: '8px', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <div className="library-management-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', marginBottom: '4px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-primary)', fontSize: '0.9rem', fontWeight: 'bold' }}>
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-primary)', fontSize: '0.9rem', fontWeight: 'bold', userSelect: 'none' }}
+                    onClick={(e) => {
+                      if (e.shiftKey && canSecretStash && onSecretStash) {
+                        e.preventDefault();
+                        onSecretStash(selectedAnime, libItem);
+                      }
+                    }}
+                  >
                     <Library size={16} /> In Your Library
                     {libItem.taste_match_pct !== undefined && libItem.taste_match_pct > 0 && (
                       <span className={`taste-badge ${getTasteBadgeTierClass(libItem.taste_match_pct)}`} style={{ marginLeft: '4px' }}>

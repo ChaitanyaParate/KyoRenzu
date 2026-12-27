@@ -175,6 +175,9 @@ function cleanAniCliError(rawErr) {
   if (lower.includes('no sources found for dub')) {
     return 'No English dub sources found for this episode.';
   }
+  if (lower.includes('no sources found for sub')) {
+    return 'No subbed sources found for this episode.';
+  }
   if (lower.includes('no sources found') || lower.includes('no valid sources')) {
     return 'No stream sources found for this episode.';
   }
@@ -205,7 +208,7 @@ function cleanAniCliError(rawErr) {
   return 'No stream source was returned by the provider.';
 }
 
-function parseAniCliDebugOutput(rawOutput) {
+function parseAniCliDebugOutput(rawOutput, { preferSubtitles = false } = {}) {
   const text = stripAnsi(rawOutput).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const lines = text.split('\n');
 
@@ -323,6 +326,14 @@ function parseAniCliDebugOutput(rawOutput) {
     else if (urlMatch !== -1) selectedIndex = urlMatch;
   }
 
+  if (preferSubtitles && streams.length > 0 && !streams[selectedIndex].subUrl) {
+    const targetQuality = streams[selectedIndex].quality;
+    const sameQualitySubIdx = streams.findIndex((s) => s.quality === targetQuality && Boolean(s.subUrl));
+    if (sameQualitySubIdx !== -1) {
+      selectedIndex = sameQualitySubIdx;
+    }
+  }
+
   return { streams, selectedIndex };
 }
 
@@ -365,7 +376,7 @@ function findWindowsBash(resourcesPath, baseDir) {
   return null;
 }
 
-function resolveAniCliDebug({ title, episode, dub, quality, resourcesPath, baseDir, userDataPath }) {
+function resolveAniCliDebug({ title, episode, dub, quality, resourcesPath, baseDir, userDataPath, incognito = false }) {
   return new Promise((resolve) => {
     const aniCliPath = findAniCliPath(resourcesPath, baseDir);
     if (!aniCliPath) {
@@ -373,11 +384,22 @@ function resolveAniCliDebug({ title, episode, dub, quality, resourcesPath, baseD
       return;
     }
 
-    const histDir = path.join(userDataPath || os.tmpdir(), 'ani-cli-hist');
-    try {
-      fs.mkdirSync(histDir, { recursive: true });
-    } catch {
-      // ignore
+    let incogHistDir = null;
+    let histDir;
+    if (incognito) {
+      try {
+        incogHistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kyorenzu-incog-'));
+        histDir = incogHistDir;
+      } catch {
+        histDir = os.tmpdir();
+      }
+    } else {
+      histDir = path.join(userDataPath || os.tmpdir(), 'ani-cli-hist');
+      try {
+        fs.mkdirSync(histDir, { recursive: true });
+      } catch {
+        // ignore
+      }
     }
 
     const env = { ...process.env };
@@ -442,6 +464,13 @@ function resolveAniCliDebug({ title, episode, dub, quality, resourcesPath, baseD
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (incogHistDir) {
+        try {
+          fs.rmSync(incogHistDir, { recursive: true, force: true });
+        } catch {
+          // ignore
+        }
+      }
       resolve(result);
     };
 
@@ -475,7 +504,7 @@ function resolveAniCliDebug({ title, episode, dub, quality, resourcesPath, baseD
       finish({ ok: false, error: err && err.message ? err.message : String(err) });
     });
     child.on('close', (code) => {
-      const parsed = parseAniCliDebugOutput(output);
+      const parsed = parseAniCliDebugOutput(output, { preferSubtitles: !dub });
       if (parsed.streams.length > 0) {
         finish({ ok: true, streams: parsed.streams, selectedIndex: parsed.selectedIndex });
         return;
@@ -864,21 +893,30 @@ async function resolveAnimeStream(params = {}, opts = {}) {
   const altTitle = params.altTitle ? String(params.altTitle).trim() : '';
   const episode = Math.max(1, parseInt(params.episode, 10) || 1);
   const requestedDub = Boolean(params.dub);
+  const incognito = Boolean(params.incognito);
   const quality = String(params.quality || 'best').trim() || 'best';
+  const resolverFn = typeof opts.resolverFn === 'function' ? opts.resolverFn : resolveAniCliDebug;
 
   if (!title) {
     return { ok: false, error: 'Missing anime title.' };
   }
 
+  const isNoSourcesError = (msg) =>
+    /no (english dub |subbed |stream )?sources found|no valid sources/i.test(msg || '');
+
   let actualTitle = title;
   let actualDub = requestedDub;
   let fallbackToSub = false;
+  let fallbackToDub = false;
+  let subAvailable;
+  let dubAvailable;
 
-  let result = await resolveAniCliDebug({
+  let result = await resolverFn({
     title: actualTitle,
     episode,
     dub: actualDub,
     quality,
+    incognito,
     ...opts,
   });
 
@@ -889,33 +927,83 @@ async function resolveAnimeStream(params = {}, opts = {}) {
     /could not find|no results/i.test(result.error || '')
   ) {
     actualTitle = altTitle;
-    result = await resolveAniCliDebug({
+    result = await resolverFn({
       title: actualTitle,
       episode,
       dub: actualDub,
       quality,
+      incognito,
       ...opts,
     });
   }
 
-  if (
-    !result.ok &&
-    actualDub &&
-    /no (english dub )?sources found/i.test(result.error || '')
-  ) {
-    actualDub = false;
-    fallbackToSub = true;
-    result = await resolveAniCliDebug({
-      title: actualTitle,
-      episode,
-      dub: false,
-      quality,
-      ...opts,
-    });
+  if (result.ok && result.streams && result.streams.length > 0) {
+    if (actualDub) dubAvailable = true;
+    else subAvailable = true;
+  } else if (!result.ok && isNoSourcesError(result.error)) {
+    if (requestedDub) {
+      // DUB unavailable -> try routing to SUB
+      dubAvailable = false;
+      const subResult = await resolverFn({
+        title: actualTitle,
+        episode,
+        dub: false,
+        quality,
+        incognito,
+        ...opts,
+      });
+      if (subResult.ok && subResult.streams && subResult.streams.length > 0) {
+        result = subResult;
+        actualDub = false;
+        fallbackToSub = true;
+        subAvailable = true;
+      } else {
+        subAvailable = false;
+        return {
+          ok: false,
+          error: 'No Sub or Dub stream sources found for this episode.',
+          requestedDub,
+          subAvailable,
+          dubAvailable,
+        };
+      }
+    } else {
+      // SUB unavailable -> try routing to DUB
+      subAvailable = false;
+      const dubResult = await resolverFn({
+        title: actualTitle,
+        episode,
+        dub: true,
+        quality,
+        incognito,
+        ...opts,
+      });
+      if (dubResult.ok && dubResult.streams && dubResult.streams.length > 0) {
+        result = dubResult;
+        actualDub = true;
+        fallbackToDub = true;
+        dubAvailable = true;
+      } else {
+        dubAvailable = false;
+        return {
+          ok: false,
+          error: 'No Sub or Dub stream sources found for this episode.',
+          requestedDub,
+          subAvailable,
+          dubAvailable,
+        };
+      }
+    }
   }
 
   if (!result.ok || !result.streams || result.streams.length === 0) {
-    return { ok: false, error: result.error || 'No playable stream found.' };
+    return {
+      ok: false,
+      error: result.error || 'No playable stream found.',
+      requestedDub,
+      subAvailable,
+      dubAvailable,
+    };
   }
 
   let origin;
@@ -949,7 +1037,11 @@ async function resolveAnimeStream(params = {}, opts = {}) {
     title: actualTitle,
     episode,
     dub: actualDub,
+    requestedDub,
     fallbackToSub,
+    fallbackToDub,
+    subAvailable,
+    dubAvailable,
     selectedIndex: result.selectedIndex,
     streams,
   };

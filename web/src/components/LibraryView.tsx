@@ -368,82 +368,84 @@ export default function LibraryView({
     <div className="user-library-page">
       {/* Profile Header */}
       <div className="profile-header">
-        <div
-          className="profile-avatar"
-          style={{
-            width: '96px',
-            height: '96px',
-            minWidth: '96px',
-            minHeight: '96px',
-            maxWidth: '96px',
-            maxHeight: '96px',
-            borderRadius: '50%',
-            aspectRatio: '1 / 1',
-            flexShrink: 0,
-            overflow: 'hidden',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: 'linear-gradient(135deg, rgba(0, 163, 255, 0.25) 0%, rgba(255, 42, 133, 0.25) 100%)',
-            border: '2px solid var(--accent-primary)',
-            boxShadow: '0 0 0 4px rgba(0, 163, 255, 0.15), 0 0 24px rgba(0, 163, 255, 0.35)',
-          }}
-        >
-          <img
-            src={`https://ui-avatars.com/api/?name=${encodeURIComponent(userName || 'Guest')}&background=00A3FF&color=fff&size=128&bold=true&rounded=true`}
-            alt={userName || 'Guest'}
+        <div className="profile-identity">
+          <div
+            className="profile-avatar"
             style={{
-              width: '100%',
-              height: '100%',
+              width: '96px',
+              height: '96px',
+              minWidth: '96px',
+              minHeight: '96px',
+              maxWidth: '96px',
+              maxHeight: '96px',
               borderRadius: '50%',
-              objectFit: 'cover',
-              display: 'block'
+              aspectRatio: '1 / 1',
+              flexShrink: 0,
+              overflow: 'hidden',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'linear-gradient(135deg, rgba(0, 163, 255, 0.25) 0%, rgba(255, 42, 133, 0.25) 100%)',
+              border: '2px solid var(--accent-primary)',
+              boxShadow: '0 0 0 4px rgba(0, 163, 255, 0.15), 0 0 24px rgba(0, 163, 255, 0.35)',
             }}
-          />
-        </div>
-        <div className="profile-info">
-          <h1 className="profile-name">{userName || 'Guest'}</h1>
-          <span className="profile-rank">
-            {statusCounts.Completed < 10 ? 'Newbie' :
-              statusCounts.Completed < 50 ? 'Casual Watcher' :
-              statusCounts.Completed < 150 ? 'Otaku' :
-              statusCounts.Completed < 300 ? 'Anime Sage' : 'Anime God'}
-          </span>
+          >
+            <img
+              src={`https://ui-avatars.com/api/?name=${encodeURIComponent(userName || 'Guest')}&background=00A3FF&color=fff&size=128&bold=true&rounded=true`}
+              alt={userName || 'Guest'}
+              style={{
+                width: '100%',
+                height: '100%',
+                borderRadius: '50%',
+                objectFit: 'cover',
+                display: 'block'
+              }}
+            />
+          </div>
+          <div className="profile-info">
+            <h1 className="profile-name">{userName || 'Guest'}</h1>
+            <span className="profile-rank">
+              {statusCounts.Completed < 10 ? 'Newbie' :
+                statusCounts.Completed < 50 ? 'Casual Watcher' :
+                statusCounts.Completed < 150 ? 'Otaku' :
+                statusCounts.Completed < 300 ? 'Anime Sage' : 'Anime God'}
+            </span>
 
-          <div className="profile-stats">
-            <div className="stat"><span>Mana</span> <strong>{userLibrary.reduce((acc, item) => (item.status === 'Watching' || item.status === 'Completed') ? acc + (item.episodes_watched || 0) : acc, 0)}</strong></div>
-            <div className="stat"><span>Join date</span> <strong>Jun 14, 2026</strong></div>
-            <div className="stat"><span>Watch list</span> <strong>{userLibrary.length}</strong></div>
-            <div className="stat" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>Completed Anime</span>
-              <strong>{statusCounts.Completed}</strong>
-              <button onClick={onCalculateUnique} style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', cursor: 'pointer' }}>Unique</button>
+            <div className="profile-stats">
+              <div className="stat"><span>Mana</span> <strong>{userLibrary.reduce((acc, item) => (item.status === 'Watching' || item.status === 'Completed') ? acc + (item.episodes_watched || 0) : acc, 0)}</strong></div>
+              <div className="stat"><span>Join date</span> <strong>Jun 14, 2026</strong></div>
+              <div className="stat"><span>Watch list</span> <strong>{userLibrary.length}</strong></div>
+              <div className="stat">
+                <span>Completed Anime</span>
+                <strong>{statusCounts.Completed}</strong>
+                <button onClick={onCalculateUnique} style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', cursor: 'pointer' }}>Unique</button>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="profile-actions" style={{ marginLeft: 'auto', display: 'flex', gap: '12px', alignItems: 'center' }}>
+        <div className="profile-actions">
           <button
-            className={`btn-secondary ${isBatchMode ? 'active' : ''}`}
+            className={`btn-secondary profile-action-btn ${isBatchMode ? 'active' : ''}`}
             onClick={() => {
               setIsBatchMode(!isBatchMode);
               if (isBatchMode) setSelectedMalIds([]);
             }}
             style={isBatchMode ? { background: 'rgba(0, 163, 255, 0.22)', borderColor: 'var(--accent-primary)', color: 'white' } : {}}
           >
-            <CheckSquare size={16} style={{ marginRight: '6px' }} /> {isBatchMode ? 'Exit Batch' : 'Batch Edit'}
+            <CheckSquare size={16} /> {isBatchMode ? 'Exit Batch' : 'Batch Edit'}
           </button>
-          <button className="btn-secondary" onClick={onShowStats}>
-            <BarChart2 size={16} style={{ marginRight: '6px' }} /> View Stats
+          <button className="btn-secondary profile-action-btn" onClick={onShowStats}>
+            <BarChart2 size={16} /> View Stats
           </button>
-          <button className="btn-secondary" onClick={() => window.location.href = `${API_BASE}/api/library/export?format=csv`}>
-            <Download size={16} style={{ marginRight: '6px' }} /> Export CSV
+          <button className="btn-secondary profile-action-btn" onClick={() => window.location.href = `${API_BASE}/api/library/export?format=csv`}>
+            <Download size={16} /> Export CSV
           </button>
-          <button className="btn-secondary" onClick={() => window.location.href = `${API_BASE}/api/library/export?format=xml`}>
-            <Download size={16} style={{ marginRight: '6px' }} /> Export XML
+          <button className="btn-secondary profile-action-btn" onClick={() => window.location.href = `${API_BASE}/api/library/export?format=xml`}>
+            <Download size={16} /> Export XML
           </button>
-          <button className="btn-primary" onClick={() => setShowImportModal(true)}>
-            <Upload size={16} style={{ marginRight: '6px' }} /> Import
+          <button className="btn-primary profile-action-btn" onClick={() => setShowImportModal(true)}>
+            <Upload size={16} /> Import
           </button>
           <input type="file" accept=".xml,.csv" style={{ display: 'none' }} ref={fileInputRef} onChange={onImportChange} />
         </div>

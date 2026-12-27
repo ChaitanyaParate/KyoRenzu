@@ -132,5 +132,5 @@ if errorlevel 1 (
 
 echo =====================================================================
 echo  BUILD SUCCESSFUL!
-echo  Portable Executable: dist\electron\KyoRenzu-1.1.0.exe
+echo  Portable Executable: dist\electron\KyoRenzu-1.2.0.exe
 echo =====================================================================

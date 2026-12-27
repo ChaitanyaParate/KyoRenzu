@@ -618,10 +618,25 @@ async def play_episode(
                 if sub_res["success"]:
                     return {
                         "status": "playing",
-                        "message": sub_res["message"],
+                        "message": f"Dub unavailable for this title. Playing in Sub (Ep {episode})",
                         "fallback_to_sub": True,
+                        "fallback_to_dub": False,
                     }
                 res = sub_res
+        elif not res["success"] and not dub:
+            raw_err_clean = strip_ansi(res.get("raw_error", "")).lower()
+            if "no sources found for sub" in raw_err_clean or "no sources found" in raw_err_clean:
+                print(f"[/api/play] Sub unavailable for '{title}' Ep {episode}. Automatically falling back to Dub...")
+                PLAYBACK_SESSION["message"] = f"Sub unavailable for {title}. Switching to Dub..."
+                dub_res = await _run_playback_attempt(use_dub=True)
+                if dub_res["success"]:
+                    return {
+                        "status": "playing",
+                        "message": f"Sub unavailable for this title. Playing in Dub (Ep {episode})",
+                        "fallback_to_sub": False,
+                        "fallback_to_dub": True,
+                    }
+                res = dub_res
 
         if not res["success"]:
             clean_err = clean_ani_cli_error(res.get("raw_error", ""))

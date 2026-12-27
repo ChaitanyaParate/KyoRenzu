@@ -6,9 +6,10 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![React 19](https://img.shields.io/badge/React-19.2-61dafb.svg)](https://react.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)](https://fastapi.tiangolo.com/)
-[![Vite 6](https://img.shields.io/badge/Vite-6.x-646CFF.svg)](https://vitejs.dev/)
+[![Vite 8](https://img.shields.io/badge/Vite-8.x-646CFF.svg)](https://vitejs.dev/)
 [![Electron 44](https://img.shields.io/badge/Electron-44.0-47848F.svg)](https://www.electronjs.org/)
 [![MPV IPC](https://img.shields.io/badge/Player-Built--in%20HLS.js%20%7C%20Zero%20External%20Deps-purple.svg)](https://github.com/video-dev/hls.js/)
+[![Secret Vault](https://img.shields.io/badge/Secret%20Vault-AES--256--GCM%20%7C%20RSA--OAEP-8B5CF6.svg)](#-secret-encrypted-vault--stealth-workflow)
 [![SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL-003B57.svg)](https://www.sqlite.org/wal.html)
 [![CLIP](https://img.shields.io/badge/Vision-CLIP%20ViT--L%2F14-orange.svg)](https://github.com/openai/CLIP)
 [![SentenceTransformers](https://img.shields.io/badge/NLP-all--MiniLM--L6--v2-brightgreen.svg)](https://www.sbert.net/)
@@ -18,7 +19,7 @@
 
 **"Don't judge a book by its cover" — but we absolutely will judge anime by theirs.**
 
-[Download (Windows & Linux)](#-download--quickstart) • [Architecture Overview](#-system-architecture) • [Cross-Platform Packaging Pipeline](#-hardware-agnostic-cpu-build--packaging-pipeline) • [Autonomous OTA Pipeline](#-autonomous-ota-delta-sync--live-embedding-engine) • [ML Formulation](#-multimodal-machine-learning-engine) • [AI Discover Studio & Themes](#-ai-discover-studio--color-aesthetic-studio) • [Library 2.0 & Taste DNA](#-library-20--ml-taste-analytics-hub) • [API Specification](#-exhaustive-api-reference) • [Performance Benchmarks](#-production-benchmarks--performance-gains) • [Verification Suite](#-11-test-automated-verification--benchmark-suite) • [Building from Source](#-building-from-source)
+[Download (Windows & Linux)](#-download--quickstart) • [Architecture Overview](#-system-architecture) • [Cross-Platform Packaging Pipeline](#-hardware-agnostic-cpu-build--packaging-pipeline) • [Autonomous OTA Pipeline](#-autonomous-ota-delta-sync--live-embedding-engine) • [ML Formulation](#-multimodal-machine-learning-engine) • [AI Discover Studio & Themes](#-ai-discover-studio--color-aesthetic-studio) • [Library 2.0 & Taste DNA](#-library-20--ml-taste-analytics-hub) • [Secret Vault](#-secret-encrypted-vault--stealth-workflow) • [API Specification](#-exhaustive-api-reference) • [Performance Benchmarks](#-production-benchmarks--performance-gains) • [Verification Suite](#-11-test-automated-verification--benchmark-suite) • [Building from Source](#-building-from-source) • [Future Roadmap](#-future-roadmap)
 
 </div>
 
@@ -28,7 +29,7 @@
 
 **KyōRenzu (共レンズ — Resonance Lens)** is an industrial-grade desktop streaming workstation, autonomous data synchronization engine, and multimodal artificial intelligence recommendation system. Engineered for performance purists, desktop power users, and machine learning researchers, KyōRenzu bridges the chasm between deep high-dimensional neural vector models and instantaneous, zero-ad hardware-accelerated video playback across both **Linux** and **Windows 10/11**.
 
-Traditional anime recommendation systems suffer from severe collaborative filtering cold-start dilemmas, generic tag pollution, and static database obsolescence. KyōRenzu redefines discovery through **twelve architectural pillars**:
+Traditional anime recommendation systems suffer from severe collaborative filtering cold-start dilemmas, generic tag pollution, and static database obsolescence. KyōRenzu redefines discovery through **thirteen architectural pillars**:
 
 1. **Computer Vision (Visual Aesthetic Representation)**: 768-dimensional visual vectors extracted from over 30,000 high-resolution key visuals using **OpenAI CLIP (ViT-Large/14)**, with automated fallback to CLIP textual projection for corrupted or missing media.
 2. **Natural Language Processing (Semantic Narrative Alignment)**: 384-dimensional dense sentence embeddings capturing plot synopses, character dynamics, and narrative themes via **SentenceTransformers (`all-MiniLM-L6-v2`)**.
@@ -39,15 +40,16 @@ Traditional anime recommendation systems suffer from severe collaborative filter
 7. **Zero-External-Player Built-In HLS Video Delivery (`stream_player.js` + `VideoPlayerModal.tsx`)**:
    - **Built-in `hls.js` Cinema Player (Linux & Windows Electron)**: Uses Electron 44's native H.264/AAC decoding to stream episodes directly inside the app — requiring **no external `mpv` or `vlc` installation**.
    - **Headless Resolver & Localhost Proxy (`stream_player.js`)**: Runs the vendored `ani-cli` (`v5.2.4`, `miruro.cx`) in `ANI_CLI_PLAYER=debug` mode (via `/bin/sh` on Linux to avoid AppImage `noexec` FUSE issues, and bundled `bin/sh/bash.exe` on Windows). Serves streams over a localhost-only (`127.0.0.1`, ephemeral port) HTTP proxy that injects required `Referer`/`Origin`/`User-Agent` headers, synthesizes HLS master playlists for split video/audio tracks, rewrites `.m3u8` URLs, forwards `Range` headers for seeking, and converts ASS/SSA/SRT subtitles to WebVTT on the fly (including `.jpeg`-disguised Aegisub files).
-   - **Playback UX & Auto-Scrobbling**: Includes quality/mirror switching (preserving playback timestamp), automatic mirror failover on fatal HLS errors, Dub → Sub fallback, Prev/Next episode controls, toggleable `CC` subtitles (auto-ON for Sub / OFF for Dub), fullscreen, keyboard shortcuts (`Space`/`K`, `←`/`→`, `J`/`L`, `M`, `C`, `F`, `Esc`), and idempotent auto-scrobbling at ≥85% progress. Retains `/api/play` (`mpv` IPC) as a fallback for standalone browser mode outside Electron.
+   - **Playback UX & Auto-Scrobbling**: Includes an in-player segmented **SUB | DUB** switcher (preserving playback timestamp across audio switches), symmetric **SUB ↔ DUB** fallback routing, quality/mirror switching, automatic mirror failover on fatal HLS errors, Prev/Next episode controls, toggleable `CC` subtitles (auto-ON for Sub / OFF for Dub), fullscreen, keyboard shortcuts (`Space`/`K`, `←`/`→`, `J`/`L`, `M`, `C`, `F`, `Esc`), zero-trace **incognito playback** (`incognito: true` isolated temp `ANI_CLI_HIST_DIR`) for Secret Vault sessions, and idempotent auto-scrobbling at ≥85% progress. Retains `/api/play` (`mpv` IPC) as a fallback for standalone browser mode outside Electron.
 8. **Ultra-Slim Hardware-Agnostic CPU Distribution & Ubuntu `.desktop` Integration**: Fully decoupled from host GPU drivers, proprietary CUDA runtimes, external media players, and local Python interpreters. By isolating CPU-only PyTorch runtimes, dynamic symbol stripping, and aggressive dead-code pruning:
    - The standalone Python backend binary was compressed from **2.76 GB to 243 MB (-91.2%)**.
-   - The **Linux AppImage** distribution is **~415 MB**, running seamlessly across Intel, AMD Radeon, and NVIDIA hardware on both Wayland and X11 sessions with a **1-click Ubuntu-only `.desktop` launcher toggle** (`desktop_integration.js`) that creates/removes `~/.local/share/applications/kyorenzu.desktop` and extracts a persistent icon to `~/.local/share/icons/hicolor/512x512/apps/kyorenzu.png`.
-   - The **Windows Portable Executable (`KyoRenzu-1.1.0.exe`)** packs the entire Electron desktop app, Python backend, SQLite database, vector matrices, optional MPV player, and POSIX shell environment into a single standalone double-clickable binary requiring zero installation or admin privileges.
-9. **Autonomous Audio Track Failover & Stream Sanitization**: Zero-crash playback retry that detects missing English dub sources (`"No sources found for dub!"`), automatically falls back to Sub mode without throwing error dialogs, and filters out all ECMA-48/VT100 ANSI terminal escape codes (`\x1b[2K`, `[1;34m`, cursor movement codes) for human-readable toast notifications.
+   - The **Linux AppImage** distribution is **~416 MB**, featuring a custom transparent Chromatic Glass **"K" Monogram** app icon (`logo.png`) and running seamlessly across Intel, AMD Radeon, and NVIDIA hardware on both Wayland and X11 sessions with a **1-click Ubuntu-only `.desktop` launcher toggle** (`desktop_integration.js`) that creates/removes `~/.local/share/applications/kyorenzu.desktop` and extracts a persistent icon to `~/.local/share/icons/hicolor/512x512/apps/kyorenzu.png`.
+   - The **Windows Portable Executable (`KyoRenzu-1.2.0.exe`)** packs the entire Electron desktop app, Python backend, SQLite database, vector matrices, optional MPV player, and POSIX shell environment into a single standalone double-clickable binary requiring zero installation or admin privileges.
+9. **Symmetric Audio Track Failover & Stream Sanitization**: Zero-crash playback retry in both `stream_player.js` and `routes/playback.py` that detects missing **Dub** *or* **Sub** sources, automatically falls back across **SUB ↔ DUB** without throwing error dialogs, and filters out all ECMA-48/VT100 ANSI terminal escape codes (`\x1b[2K`, `[1;34m`, cursor movement codes) for human-readable toast notifications.
 10. **AI Discover Studio & Progressive Multimodal Synthesis**: Pure-prompt, seed-based, or hybrid taste synthesis combining Genres & Aesthetic (CLIP), Story Tropes (MiniLM), and Acoustic Vibes (CLAP) with interactive `+` / `−` seed badges (positive anchors vs. negative repulsors), live catalog autocomplete, granular library exclusion (`Hide Completed`, `Hide Watched/Watching`, `Hide Entire Library`, `Show All`), dedicated hard metadata filters (Minimum MAL score, TV/Movie/OVA formats, explicit Require Genres and Exclude Genres), on-focus progressive disclosure chips, custom preset persistence, and a **Safe Mode / NSFW Toggle** that protects Top Anime and home feeds by default while maintaining database completeness.
 11. **Color Aesthetic Studio (13-Theme OLED Engine)**: 13 hand-tuned colorways anchored by **Obsidian Azure** (`#00A3FF` / `#FF2A85` on `#07080B`) and **Pure OLED Black**, with instant CSS token injection, glassmorphic backdrop filters, and dual-layer persistence (localStorage + backend SQLite settings) surviving both web and desktop AppImage/EXE cold restarts.
-12. **Curated High-Contrast Dark-Mode Design & Rigid Media Geometry**: Premium OLED Obsidian (`#07080B`), Electric Cerulean (`#00A3FF`), and Neon Sakura (`#FF2A85`) aesthetics with a circular optical aperture lens emblem, coupled with strict `56px x 80px` CSS-constrained media containers, glass placeholders, and image error suppression preventing broken layout text overflows.
+12. **Curated High-Contrast Dark-Mode Design, Responsive Layout & Rigid Media Geometry**: Premium OLED Obsidian (`#07080B`), Electric Cerulean (`#00A3FF`), and Neon Sakura (`#FF2A85`) aesthetics with responsive window constraints (`minWidth: 760, minHeight: 560`), wrapping Library profile header/actions, clear Continue Watching controls (`Resume Ep X` plays directly while clicking the poster/play overlay opens details), strict `56px x 80px` CSS-constrained media containers, glass placeholders, and image error suppression preventing broken layout text overflows.
+13. **Password-Protected Secret Vault & Stealth Dead-Drop (`vault.js` + `VaultModal.tsx`)**: Zero-footprint encrypted private library stored strictly in Electron's `userData` (`vault.enc`, AES-256-GCM + `scrypt`, `0600` atomic writes, zero FastAPI/SQLite contact). Unlocked via **pink `•` dot ×5** or `Ctrl+Shift+V`, locked via **Panic Lock (`Ctrl+Shift+X`)** or idle timer, supports **stealth stashing even while locked** (`Shift+Click "Add to Library"` sealed into RSA-2048 OAEP + AES-256-GCM `vault_inbox.enc` with only a subtle pink `•` dot pulse), zero-trace private playback/scrobbling, and standalone native-dialog **Import & Export** (`.kzv`, `.json`, `.csv`, MAL `.xml`).
 
 ---
 
@@ -58,7 +60,7 @@ Prior to the production optimization passes, unindexed full table scans, synchro
 | Metric / Operation | Baseline (Pre-Optimization) | Optimized Engine | Measured Gain / Impact |
 |---|---|---|---|
 | **Compiled Backend Binary (`dist/api/api`)** | `2,764 MB` (CUDA + dev bloat) | **`243 MB`** (CPU PyTorch + stripped symbols) | **-91.2% footprint reduction** |
-| **Packaged Linux AppImage** | `2,867 MB` (2.8 GB monolithic) | **`~415 MB`** (Self-contained AppImage, built-in player) | **-85.5% footprint reduction, no `mpv` needed** |
+| **Packaged Linux AppImage** | `2,867 MB` (2.8 GB monolithic) | **`~416 MB`** (Self-contained AppImage, built-in player + Secret Vault) | **-85.5% footprint reduction, no `mpv` needed** |
 | **Packaged Windows Portable .exe** | N/A (Required Git + WSL + Python) | **`669 MB`** (All-in-one standalone .exe) | **Zero external dependencies** |
 | **CUDA Shared Libraries (`libcuda`, `libcudart`)** | Bundled / Linked (Breaks on AMD/Intel) | **`0 bytes`** (100% Hardware-Agnostic CPU) | **Runs on any Linux/Windows GPU** |
 | **Windows Shell & WSL Independence** | Depended on WSL / Git `bash.exe` | **Bundled `bin/sh/` MSYS runtime** | **Zero WSL / Hyper-V required** |
@@ -184,7 +186,7 @@ flowchart LR
     
     PipelineLinux --> PythonBinary["dist/api/api\n(243 MB Single Binary)"]
     PythonBinary --> ElectronBuilder["electron-builder --linux\n(SquashFS Compression)"]
-    ElectronBuilder --> FinalAppImage["dist/electron/KyoRenzu-1.1.0.AppImage\n(~415 MB Total)"]
+    ElectronBuilder --> FinalAppImage["dist/electron/KyoRenzu-1.2.0.AppImage\n(~416 MB Total)"]
 ```
 
 ### 2. Windows Portable Single-Executable Pipeline
@@ -203,7 +205,7 @@ flowchart LR
     end
     
     PipelineWin --> WinElectronBuilder["electron-builder --win portable\n(7z / NSIS Compression)"]
-    WinElectronBuilder --> FinalWinExe["dist/electron/KyoRenzu-1.1.0.exe\n(669 MB All-In-One Standalone)"]
+    WinElectronBuilder --> FinalWinExe["dist/electron/KyoRenzu-1.2.0.exe\n(669 MB All-In-One Standalone)"]
 ```
 
 ### Key Engineering Hardening:
@@ -603,6 +605,32 @@ flowchart TD
 
 ---
 
+## 🔐 Secret Encrypted Vault & Stealth Workflow
+
+KyōRenzu includes a **password-protected, zero-footprint Secret Vault** engineered completely inside the Electron main process ([vault.js](vault.js)) so hidden entries never touch the FastAPI backend, public `user_library.db`, or browser download history.
+
+### Cryptographic Design (`vault.enc` v2)
+- **Symmetric Encryption**: All vault data (items, progress, scores, private notes, settings) is encrypted with **AES-256-GCM** using a key derived from your password via **`scrypt`** (`N=16384, r=8, p=1`), random 32-byte salt, and a fresh 12-byte IV on every save.
+- **Locked Dead-Drop (RSA-2048 OAEP + AES-256-GCM)**: The `v2` envelope header stores a public key while the corresponding private key stays encrypted inside `vault.enc`. This lets you secretly stash anime **even while the Vault is locked** into an unreadable `vault_inbox.enc` file (`0600` atomic write). The next time you unlock, entries are decrypted, merged into `vault.enc` (preserving higher progress/scores/notes on duplicates), persisted first, and `vault_inbox.enc` is deleted. *(Legacy `v1` vaults auto-upgrade seamlessly on first unlock.)*
+- **Memory & Disk Hygiene**: Atomic `0600` temp-file-and-rename writes for both `vault.enc` and `vault_inbox.enc`; decryption keys are zeroed in RAM (`key.fill(0)`) on lock, exit, `SIGINT`, and `SIGTERM`.
+
+### Stealth Controls & Shortcuts
+| Action | Shortcut / Gesture | Behavior |
+|---|---|---|
+| **Open / Unlock Vault** | **Click pink `•` dot 5×** (top-left logo) or **`Ctrl+Shift+V`** | Opens setup/unlock prompt or unlocked Vault workspace (zero visible Vault badge while locked). |
+| **Stealth Stash (Works While Locked)** | **`Shift+Click` `"Add to Library"`** (or **`"In Your Library"`** header label) | Silently saves anime into the Vault (or `vault_inbox.enc` if locked), removes it from the public library if present, closes the modal, shows **no toast**, and triggers a brief **pink `•` dot pulse**. |
+| **Panic Lock** | **`Ctrl+Shift+X`** | Immediately wipes the key and items from RAM, closes the Vault modal and any active Vault video session, forces Safe Mode ON, and returns to Home. |
+| **Auto-Lock & 18+ Lock** | Vault Settings | Configurable idle timeout (`5 / 10 / 15 / 30 min` or `Off`, paused during Vault playback) and optional toggle to require unlocking the Vault before turning Safe Mode OFF. |
+
+### Zero-Trace Playback & Standalone Import/Export
+- **Zero-Trace Playback & Private Scrobbling**: Launching an episode from the Vault passes `incognito: true` to [stream_player.js](stream_player.js) (using a disposable temp `ANI_CLI_HIST_DIR` removed on exit) and writes ≥85% auto-scrobbles strictly into `vault.enc`.
+- **Standalone Import & Export**: Native Electron open/save dialogs directly inside the unlocked Vault header:
+  - **Export**: **Encrypted Backup (`.kzv`)** (AES-256-GCM, `0600`, no private key included), **JSON (`.json`)**, or **CSV (`.csv`)**.
+  - **Import**: Supports **`.kzv`** (same-vault re-imports directly; cross-vault prompts for the backup password), **`.json`**, **`.csv`** (Vault or KyōRenzu Library format), and **MyAnimeList `.xml`**, with **Merge** (default) or **Replace All** modes.
+- **Forgot Password (Current Behavior)**: Because encryption is zero-knowledge, **"Forgot password? Reset Vault"** wipes `vault.enc` so you can start fresh (and restore from an exported backup if you saved one). Lossless password reset via a **Recovery Key** is planned in the [Future Roadmap](#-future-roadmap).
+
+---
+
 ## 🔌 Exhaustive API Reference
 
 The KyōRenzu backend exposes a comprehensive RESTful JSON API via FastAPI:
@@ -786,13 +814,15 @@ Returns top-N multimodal recommendations for a specific anime ID using in-memory
 #### Electron Preload Bridges (`preload.js`)
 When running inside the packaged Electron AppImage or Windows portable `.exe`, playback and Ubuntu launcher integration run directly over isolated `contextBridge` IPC channels:
 
-- **`window.__KYORENZU_PLAYER__.resolveStream({ title, altTitle, episode, dub, quality })`** → IPC `player:resolve-stream` ([stream_player.js](stream_player.js))
-  - Resolves all mirrors/qualities via bundled `ani-cli` (`v5.2.4`, `miruro.cx`) in `ANI_CLI_PLAYER=debug` mode (no external `mpv`/`vlc` required), retries with `altTitle` on no results, and falls back Dub → Sub on missing dub sources.
+- **`window.__KYORENZU_PLAYER__.resolveStream({ title, altTitle, episode, dub, quality, incognito })`** → IPC `player:resolve-stream` ([stream_player.js](stream_player.js))
+  - Resolves all mirrors/qualities via bundled `ani-cli` (`v5.2.4`, `miruro.cx`) in `ANI_CLI_PLAYER=debug` mode (no external `mpv`/`vlc` required), retries with `altTitle` on no results, performs **symmetric SUB ↔ DUB fallback** when the requested audio track is unavailable, and supports `incognito: true` (isolated temp `ANI_CLI_HIST_DIR`) for zero-trace Vault playback.
   - Starts a localhost-only (`127.0.0.1`) HTTP proxy exposing:
     - `GET /master/:sid/:idx.m3u8` — synthesizes HLS master playlists when audio is separate from video and rewrites variant playlists.
     - `GET /proxy?sid=...&idx=...&url=...&kind=m3u8?` — injects `Referer`/`Origin`/`User-Agent`, rewrites `.m3u8` URIs, and streams segments with `Range` header forwarding.
     - `GET /subtitle/:sid/:idx.vtt` — converts ASS/SSA (including `.jpeg`-disguised Aegisub files) and SRT subtitles to WebVTT on the fly.
-  - `VideoPlayerModal.tsx` handles mirror auto-failover, timestamp-preserving quality switching, and idempotent ≥85% auto-scrobbling via `POST /api/user_library`.
+  - `VideoPlayerModal.tsx` provides a segmented **SUB | DUB** switcher (preserving timestamp), mirror auto-failover, timestamp-preserving quality switching, and idempotent ≥85% auto-scrobbling (writing to `POST /api/user_library` normally or strictly to `vault.enc` for Vault sessions).
+- **`window.__KYORENZU_VAULT__`** → IPC `vault:status`, `setup`, `unlock`, `lock`, `get-data`, `upsert-item`, `stash-item`, `remove-item`, `update-settings`, `change-password`, `reset`, `export-file`, `pick-import-file`, `import-file` ([vault.js](vault.js))
+  - Manages the encrypted `vault.enc` (`v2`, AES-256-GCM + `scrypt`), sealed locked dead-drop (`vault_inbox.enc`, RSA-2048 OAEP), zero-key lock/teardown, and native-dialog standalone Import & Export (`.kzv`, `.json`, `.csv`, `.xml`) with zero backend involvement.
 - **`window.__KYORENZU_DESKTOP__`** → IPC `desktop-entry:status`, `desktop-entry:install`, `desktop-entry:remove` ([desktop_integration.js](desktop_integration.js))
   - Strictly gated to **Ubuntu Linux (`ID=ubuntu`)** running as an **AppImage (`$APPIMAGE` exists)**.
   - Creates/removes `~/.local/share/applications/kyorenzu.desktop` (mode `0755`, `Exec="<path-to-AppImage>" --no-sandbox %U`, FreeDesktop-escaped) and extracts/removes `~/.local/share/icons/hicolor/512x512/apps/kyorenzu.png`, refreshing desktop/icon caches best-effort.
@@ -965,10 +995,10 @@ KyōRenzu on Windows is packaged as a single, self-contained portable executable
 - **Zero Installation**: Does not require an installer, Python, Git for Windows, or admin rights.
 - **Zero WSL Dependency**: Runs 100% natively on Windows without requiring Windows Subsystem for Linux (WSL) or CPU virtualization.
 
-📥 **[Download KyoRenzu 1.1.0 Windows Portable .exe (Google Drive)](https://drive.google.com/file/d/1t8IdypsmyM74j0bjyOQ3fJxx3ezjOlzq/view?usp=sharing)**
+📥 **[Download KyoRenzu 1.2.0 Windows Portable .exe (Google Drive)](https://drive.google.com/file/d/1t8IdypsmyM74j0bjyOQ3fJxx3ezjOlzq/view?usp=sharing)**
 
 ```text
-1. Download and double-click KyoRenzu-1.1.0.exe
+1. Download and double-click KyoRenzu-1.2.0.exe
 2. If Windows SmartScreen appears ("Windows protected your PC"), click "More info" -> "Run anyway"
 3. The app initializes, opens the UI, and starts streaming immediately!
 ```
@@ -983,12 +1013,12 @@ Distributed as a self-contained portable AppImage. On first execution, it automa
 - **Display Server Support**: Supports both native Wayland and X11 sessions via Chromium Ozone Auto.
 - **Hardware-Agnostic**: CPU-only PyTorch runtimes guarantee zero CUDA driver crashes across Intel, AMD Radeon, and NVIDIA hardware.
 
-📥 **[Download KyoRenzu 1.1.0 AppImage (Google Drive)](https://drive.google.com/file/d/10lPtNyPmdk7oUmDQqzRKsAm4YsP_W4fJ/view?usp=sharing)**
+📥 **[Download KyoRenzu 1.2.0 AppImage (Google Drive)](https://drive.google.com/file/d/10lPtNyPmdk7oUmDQqzRKsAm4YsP_W4fJ/view?usp=sharing)**
 
 ```bash
 # Make binary executable and launch
-chmod +x KyoRenzu-1.1.0.AppImage
-./KyoRenzu-1.1.0.AppImage
+chmod +x KyoRenzu-1.2.0.AppImage
+./KyoRenzu-1.2.0.AppImage
 ```
 
 ---
@@ -1103,7 +1133,7 @@ call npm run build:react
 call npm run build:electron:win
 ```
 The resulting portable executable will be generated at:
-`dist\electron\KyoRenzu-1.1.0.exe`
+`dist\electron\KyoRenzu-1.2.0.exe`
 
 #### Option B: Linux (Automated Packaging Pipeline)
 ```bash
@@ -1119,11 +1149,11 @@ npm run build:react
 # 3. Compile slim hardware-agnostic CPU Python binary (~1.5 mins, 243 MB)
 npm run build:python
 
-# 4. Package Linux .AppImage via electron-builder (~415 MB total)
+# 4. Package Linux .AppImage via electron-builder (~416 MB total)
 npm run build:electron
 ```
 The resulting standalone AppImage will be generated at:
-`dist/electron/KyoRenzu-1.1.0.AppImage`
+`dist/electron/KyoRenzu-1.2.0.AppImage`
 
 ---
 
@@ -1146,9 +1176,11 @@ KyoRenzu/
 ├── input_parser.py            # User watchlist fuzzy matching and lazy-loaded title resolution parser
 ├── mal_scraper.py             # Async multiprocessing scraper (AniList GraphQL -> Jikan MAL -> Kitsu)
 ├── main.js                    # Electron runtime, dynamic port negotiation, IPC handlers, proxy/backend teardown
-├── preload.js                 # Hardened contextBridge exposing API base, __KYORENZU_PLAYER__, __KYORENZU_DESKTOP__
-├── stream_player.js           # Zero-dependency ani-cli debug resolver, localhost HLS proxy & ASS/SRT->VTT converter
+├── preload.js                 # Hardened contextBridge exposing API base, __KYORENZU_PLAYER__, __KYORENZU_VAULT__, __KYORENZU_DESKTOP__
+├── stream_player.js           # Zero-dependency ani-cli debug resolver, SUB/DUB failover, incognito mode & HLS/VTT proxy
+├── vault.js                   # AES-256-GCM + scrypt Secret Vault, RSA-OAEP dead-drop & standalone Import/Export engine
 ├── desktop_integration.js     # Ubuntu-only AppImage .desktop shortcut create/remove helper & icon extractor
+├── logo.png                   # Transparent 1024x1024 Chromatic Glass "K" Monogram app icon
 ├── package.json               # Root electron configuration and build scripts (build:electron, build:electron:win)
 ├── requirements.txt           # Python backend dependencies (torch, transformers, rapidfuzz, fastapi)
 ├── test_verification_suite.py # Automated 11-test reliability, latency, and numerical safety benchmark suite
@@ -1170,8 +1202,9 @@ KyoRenzu/
 │       ├── main.tsx           # React DOM root hydration
 │       ├── index.css          # Curated dark-mode design system, player styling, glassmorphic tokens
 │       └── components/
-│           ├── VideoPlayerModal.tsx # Built-in hls.js player (mirror failover, VTT subs, 85% scrobble)
-│           ├── AnimeDetailModal.tsx # Detail modal, episode chunks/filter, Sub/Dub & quality selectors
+│           ├── VideoPlayerModal.tsx # Built-in hls.js player (SUB|DUB switch, mirror failover, VTT subs, 85% scrobble)
+│           ├── VaultModal.tsx       # Encrypted Secret Vault UI (unlock, dead-drop sync, Import/Export, settings)
+│           ├── AnimeDetailModal.tsx # Detail modal, episode chunks/filter, Sub/Dub & stealth Shift+Click stash
 │           ├── CommandPalette.tsx   # Global Ctrl+K / '/' quick launcher & Ubuntu .desktop action
 │           ├── DiscoverView.tsx     # AI Discover Studio (seeds, weights, presets, filters)
 │           ├── LibraryView.tsx      # Library 2.0 (List/Grid/AniChart, filters, batch actions)
@@ -1209,6 +1242,14 @@ KyōRenzu's architecture is anchored by twelve non-negotiable engineering mandat
 10. **Rigid Media Geometry & Local-First Asset Resolution**: In-memory catalog joins in `/api/user_library` prioritize local disk caches in `$COVERS_DIR` over transient third-party CDN/S3 signatures, while frontend list items strictly isolate image elements within `56px x 80px` CSS-constrained wrappers featuring glass placeholders (`<ImageIcon />`) and broken-image suppression (`alt=""`, `onError` display hiding) that completely prevents broken media text bleeding or layout deformation.
 11. **Cross-Environment Modal Safety & Zero Window.Prompt Reliance**: Client dialog interactions (e.g. saving custom aesthetic presets, setting profiles) strictly avoid blocking synchronous browser primitives (`window.prompt`, `window.alert`, `window.confirm`), implementing custom in-app glassmorphic modal controllers (`renderSavePresetModal`) that operate identically across standard web browsers, packaged Linux AppImages, and Windows portable executables.
 12. **Safe Mode Feed Protection & Multi-Centroid Latent Projection**: The recommendation pipeline guarantees mathematical resolution for seedless queries (zero positive/negative anime seeds) by dynamically deriving candidate dot products directly from encoded CLIP and MiniLM text projections. Safe Mode filters out explicit adult media from public views by default while preserving full catalog integrity and mathematical vector alignment.
+
+---
+
+## 🗺️ Future Roadmap
+
+- **Secret Vault Recovery Key (Zero-Knowledge Password Reset)**: Introduce a random 256-bit Master Vault Key (DEK) wrapped twice inside `vault.enc` — once with the user's password (`scrypt`) and once with a one-time printable Recovery Key (e.g., `KZR-XXXX-XXXX-XXXX-XXXX-XXXX`). If a password is forgotten, clicking **"Use Recovery Key"** on the locked Vault screen will let you set a new password **without losing any hidden items or notes**, plus support regenerating the key from Vault Settings.
+- **Automated Encrypted `.kzv` Backups**: Optional scheduled backup snapshots of `vault.enc` to a user-chosen folder.
+- **Watch2Gether Synchronized Rooms**: Real-time shared playback sessions across friends.
 
 ---
 

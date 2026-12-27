@@ -368,7 +368,11 @@ export interface ResolvedStreamResult {
   title?: string;
   episode?: number;
   dub?: boolean;
+  requestedDub?: boolean;
   fallbackToSub?: boolean;
+  fallbackToDub?: boolean;
+  subAvailable?: boolean;
+  dubAvailable?: boolean;
   selectedIndex?: number;
   streams?: PlayerStreamOption[];
 }
@@ -380,6 +384,7 @@ export interface PlayerBridge {
     episode: number;
     dub: boolean;
     quality: string;
+    incognito?: boolean;
   }) => Promise<ResolvedStreamResult>;
 }
 
@@ -396,12 +401,117 @@ export interface PlayerModalState {
   streams: PlayerStreamOption[];
   initialStreamIndex: number;
   fallbackToSub?: boolean;
+  fallbackToDub?: boolean;
+  subAvailable?: boolean;
+  dubAvailable?: boolean;
+  initialResumeTime?: number;
+  isVaultSession?: boolean;
+}
+
+export interface VaultItem {
+  mal_id: number;
+  title: string;
+  title_original?: string | null;
+  title_english?: string;
+  cover_url?: string;
+  genres?: string;
+  studio?: string;
+  year?: number | string | null;
+  synopsis?: string;
+  global_score?: number | null;
+  total_episodes?: number | null;
+  episodes_watched: number;
+  status: string;
+  score: number;
+  notes: string;
+  added_at?: string;
+  updated_at?: string;
+}
+
+export interface VaultSettings {
+  autoLockMinutes: number;
+  lockNsfw: boolean;
+}
+
+export interface VaultData {
+  items: VaultItem[];
+  settings: VaultSettings;
+}
+
+export interface VaultStatus {
+  configured: boolean;
+  unlocked: boolean;
+  lockNsfw: boolean;
+  itemCount: number | null;
+  settings: VaultSettings | null;
+}
+
+export interface VaultActionResult {
+  ok: boolean;
+  error?: string;
+  status: VaultStatus;
+  data?: VaultData;
+  mergedDropCount?: number;
+  mode?: 'direct' | 'dropbox';
+  notConfigured?: boolean;
+  needsUpgrade?: boolean;
+}
+
+export interface VaultExportResult {
+  ok: boolean;
+  canceled?: boolean;
+  filePath?: string;
+  format?: 'kzv' | 'json' | 'csv';
+  count?: number;
+  error?: string;
+}
+
+export interface VaultPickImportResult {
+  ok: boolean;
+  canceled?: boolean;
+  filePath?: string;
+  fileName?: string;
+  format?: 'kzv' | 'json' | 'csv' | 'xml';
+  needsPassword?: boolean;
+  exportedAt?: string | null;
+  error?: string;
+}
+
+export interface VaultImportResult {
+  ok: boolean;
+  format?: 'kzv' | 'json' | 'csv' | 'xml';
+  mode?: 'merge' | 'replace';
+  added?: number;
+  updated?: number;
+  total?: number;
+  needsPassword?: boolean;
+  error?: string;
+  status?: VaultStatus;
+  data?: VaultData;
+}
+
+export interface VaultBridge {
+  getStatus: () => Promise<VaultStatus>;
+  setup: (payload: { password: string; settings?: Partial<VaultSettings> }) => Promise<VaultActionResult>;
+  unlock: (payload: { password: string }) => Promise<VaultActionResult>;
+  lock: () => Promise<{ ok: boolean; status: VaultStatus }>;
+  getData: () => Promise<VaultActionResult>;
+  upsertItem: (item: Partial<VaultItem> & { mal_id: number }) => Promise<VaultActionResult>;
+  stashItem: (item: Partial<VaultItem> & { mal_id: number }) => Promise<VaultActionResult>;
+  removeItem: (payload: { mal_id: number }) => Promise<VaultActionResult>;
+  updateSettings: (settings: Partial<VaultSettings>) => Promise<VaultActionResult>;
+  changePassword: (payload: { currentPassword: string; newPassword: string }) => Promise<VaultActionResult>;
+  reset: (payload: { password?: string; force?: boolean }) => Promise<VaultActionResult>;
+  exportFile: (payload: { format: 'kzv' | 'json' | 'csv' }) => Promise<VaultExportResult>;
+  pickImportFile: () => Promise<VaultPickImportResult>;
+  importFile: (payload: { filePath: string; mode: 'merge' | 'replace'; password?: string }) => Promise<VaultImportResult>;
 }
 
 declare global {
   interface Window {
     __KYORENZU_DESKTOP__?: DesktopEntryBridge;
     __KYORENZU_PLAYER__?: PlayerBridge;
+    __KYORENZU_VAULT__?: VaultBridge;
   }
 }
 
@@ -415,6 +525,13 @@ export const getDesktopBridge = (): DesktopEntryBridge | null => {
 export const getPlayerBridge = (): PlayerBridge | null => {
   if (typeof window !== 'undefined' && window.__KYORENZU_PLAYER__) {
     return window.__KYORENZU_PLAYER__;
+  }
+  return null;
+};
+
+export const getVaultBridge = (): VaultBridge | null => {
+  if (typeof window !== 'undefined' && window.__KYORENZU_VAULT__) {
+    return window.__KYORENZU_VAULT__;
   }
   return null;
 };

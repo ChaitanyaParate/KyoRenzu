@@ -28,9 +28,13 @@ interface VideoPlayerModalProps {
   streams: PlayerStreamOption[];
   initialStreamIndex: number;
   fallbackToSub?: boolean;
+  fallbackToDub?: boolean;
+  subAvailable?: boolean;
+  dubAvailable?: boolean;
+  initialResumeTime?: number;
   onClose: () => void;
   onChangeEpisode: (nextEp: number) => void;
-  onToggleDub: (nextDub: boolean) => void;
+  onToggleDub: (nextDub: boolean, resumeTime: number) => void;
   onRetry: () => void;
   onScrobble?: (malId: number, episode: number) => void;
 }
@@ -47,6 +51,10 @@ export default function VideoPlayerModal({
   streams,
   initialStreamIndex,
   fallbackToSub,
+  fallbackToDub,
+  subAvailable,
+  dubAvailable,
+  initialResumeTime = 0,
   onClose,
   onChangeEpisode,
   onToggleDub,
@@ -81,12 +89,15 @@ export default function VideoPlayerModal({
     setStreamIndex(safeInitial);
     setPlaybackError(null);
     setStreamNotice(null);
-    resumeTimeRef.current = 0;
+    resumeTimeRef.current =
+      initialResumeTime && Number.isFinite(initialResumeTime) && initialResumeTime > 0
+        ? initialResumeTime
+        : 0;
     triedIndicesRef.current = new Set([safeInitial]);
     mediaRecoveredRef.current = false;
     scrobbledRef.current = false;
     setScrobbled(false);
-  }, [title, episode, dub, streams, safeInitial]);
+  }, [title, episode, dub, streams, safeInitial, initialResumeTime]);
 
   useEffect(() => {
     setSubtitlesEnabled(!dub);
@@ -325,17 +336,51 @@ export default function VideoPlayerModal({
               {title}
             </span>
             <span className="inapp-player-ep-badge">Ep {episode}</span>
-            <button
-              type="button"
-              className={`inapp-player-pill ${dub ? 'is-dub' : ''}`}
-              onClick={() => onToggleDub(!dub)}
-              disabled={loading}
-              title="Toggle Sub / Dub"
-            >
-              {dub ? 'DUB' : 'SUB'}
-            </button>
+            <div className="inapp-player-mode-switch" role="group" aria-label="Audio track mode">
+              <button
+                type="button"
+                className={`inapp-player-mode-btn ${!dub ? 'active-sub' : ''} ${subAvailable === false ? 'unavailable' : ''}`}
+                disabled={loading || subAvailable === false}
+                title={
+                  subAvailable === false
+                    ? 'Sub is not available for this episode'
+                    : !dub
+                      ? 'Currently playing Sub'
+                      : 'Switch to Sub (preserves timestamp)'
+                }
+                onClick={() => {
+                  if (dub && subAvailable !== false) {
+                    onToggleDub(false, videoRef.current?.currentTime || 0);
+                  }
+                }}
+              >
+                SUB
+              </button>
+              <button
+                type="button"
+                className={`inapp-player-mode-btn ${dub ? 'active-dub' : ''} ${dubAvailable === false ? 'unavailable' : ''}`}
+                disabled={loading || dubAvailable === false}
+                title={
+                  dubAvailable === false
+                    ? 'Dub is not available for this episode'
+                    : dub
+                      ? 'Currently playing Dub'
+                      : 'Switch to Dub (preserves timestamp)'
+                }
+                onClick={() => {
+                  if (!dub && dubAvailable !== false) {
+                    onToggleDub(true, videoRef.current?.currentTime || 0);
+                  }
+                }}
+              >
+                DUB
+              </button>
+            </div>
             {fallbackToSub && (
               <span className="inapp-player-notice-pill">Dub unavailable → Sub</span>
+            )}
+            {fallbackToDub && (
+              <span className="inapp-player-notice-pill">Sub unavailable → Dub</span>
             )}
             {scrobbled && (
               <span className="inapp-player-scrobble-pill">
@@ -471,13 +516,15 @@ export default function VideoPlayerModal({
                 <button type="button" className="btn-primary" onClick={onRetry}>
                   <RefreshCw size={15} /> Retry
                 </button>
-                <button
-                  type="button"
-                  className="inapp-player-icon-btn"
-                  onClick={() => onToggleDub(!dub)}
-                >
-                  Try {dub ? 'Sub' : 'Dub'}
-                </button>
+                {((dub && subAvailable !== false) || (!dub && dubAvailable !== false)) && (
+                  <button
+                    type="button"
+                    className="inapp-player-icon-btn"
+                    onClick={() => onToggleDub(!dub, videoRef.current?.currentTime || initialResumeTime || 0)}
+                  >
+                    Try {dub ? 'Sub' : 'Dub'}
+                  </button>
+                )}
               </div>
             </div>
           )}

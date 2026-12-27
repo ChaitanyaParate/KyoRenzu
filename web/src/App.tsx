@@ -3,7 +3,7 @@ import {
   Sparkles, Search, Image as ImageIcon, Home, Library, Bell, Menu, Play, Info, X,
   Type, Tv, MonitorPlay, ArrowDownWideNarrow, Download, Shuffle, Users, User, Compass,
   AlertCircle, RefreshCw, Palette, ShieldCheck, ShieldAlert, ChevronLeft, ChevronRight, Flame, Star,
-  Monitor, Trash2
+  Monitor, Trash2, Unlock
 } from 'lucide-react';
 import './index.css';
 import {
@@ -15,8 +15,19 @@ import {
   cleanErrorMessage,
   getDesktopBridge,
   getPlayerBridge,
+  getVaultBridge,
 } from './types';
-import type { ThemeId, AnimeRecommendation, CustomPreset, CategoryRow, DesktopEntryStatus, PlayerModalState } from './types';
+import type {
+  ThemeId,
+  AnimeRecommendation,
+  CustomPreset,
+  CategoryRow,
+  DesktopEntryStatus,
+  PlayerModalState,
+  VaultStatus,
+  VaultData,
+  VaultItem,
+} from './types';
 import CommandPalette from './components/CommandPalette';
 
 const StatsModal = lazy(() => import('./components/StatsModal'));
@@ -26,6 +37,7 @@ const DiscoverView = lazy(() => import('./components/DiscoverView'));
 const SearchView = lazy(() => import('./components/SearchView'));
 const LibraryView = lazy(() => import('./components/LibraryView'));
 const VideoPlayerModal = lazy(() => import('./components/VideoPlayerModal'));
+const VaultModal = lazy(() => import('./components/VaultModal'));
 
 export { THEMES, API_BASE, resolveMediaUrl, CURATED_AESTHETICS };
 
@@ -116,6 +128,64 @@ function App() {
   const [desktopEntry, setDesktopEntry] = useState<DesktopEntryStatus | null>(null);
   const [desktopEntryBusy, setDesktopEntryBusy] = useState(false);
 
+  // Secret Encrypted Vault State (stealth: zero UI footprint while locked)
+  const [vaultStatus, setVaultStatus] = useState<VaultStatus>({
+    configured: false,
+    unlocked: false,
+    lockNsfw: false,
+    itemCount: null,
+    settings: null,
+  });
+  const [vaultData, setVaultData] = useState<VaultData | null>(null);
+  const [showVaultModal, setShowVaultModal] = useState(false);
+  const [secretDotPulseKey, setSecretDotPulseKey] = useState(0);
+  const secretDotClicksRef = useRef<{ count: number; lastTime: number }>({ count: 0, lastTime: 0 });
+  const vaultIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const bridge = getVaultBridge();
+    if (!bridge) return;
+    bridge.getStatus()
+      .then((s) => {
+        setVaultStatus(s);
+        if (s.unlocked) {
+          bridge.getData().then((d) => {
+            if (d.ok && d.data) setVaultData(d.data);
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSecretDotClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const bridge = getVaultBridge();
+    if (!bridge) return;
+    const now = Date.now();
+    const prev = secretDotClicksRef.current;
+    if (now - prev.lastTime > 2500) {
+      secretDotClicksRef.current = { count: 1, lastTime: now };
+      return;
+    }
+    const nextCount = prev.count + 1;
+    if (nextCount >= 5) {
+      secretDotClicksRef.current = { count: 0, lastTime: 0 };
+      bridge.getStatus()
+        .then((s) => {
+          setVaultStatus(s);
+          if (s.unlocked) {
+            bridge.getData().then((d) => {
+              if (d.ok && d.data) setVaultData(d.data);
+            }).catch(() => {});
+          }
+          setShowVaultModal(true);
+        })
+        .catch(() => setShowVaultModal(true));
+    } else {
+      secretDotClicksRef.current = { count: nextCount, lastTime: now };
+    }
+  };
+
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
@@ -198,6 +268,13 @@ function App() {
 
   const toggleSafeMode = async () => {
     const nextMode = !safeMode;
+    // Block disabling Safe Mode if Secret Vault NSFW lock is enabled and locked
+    if (!nextMode && getVaultBridge() && vaultStatus.configured && vaultStatus.lockNsfw && !vaultStatus.unlocked) {
+      setToastMessage('Unlock Vault to disable Safe Mode');
+      setTimeout(() => setToastMessage(null), 3000);
+      setShowVaultModal(true);
+      return;
+    }
     setSafeMode(nextMode);
     try {
       localStorage.setItem('kyorenzu_safe_mode', String(nextMode));
@@ -224,6 +301,84 @@ function App() {
       setLibraryLoading(false);
     }
   };
+
+  const panicLockVault = async (silentToast?: string) => {
+    const bridge = getVaultBridge();
+    if (bridge) {
+      try {
+        const res = await bridge.lock();
+        setVaultStatus(res.status);
+      } catch {
+        setVaultStatus((prev) => ({ ...prev, unlocked: false, itemCount: null, settings: null }));
+      }
+    }
+    setVaultData(null);
+    setShowVaultModal(false);
+
+    setInAppPlayer((prev) => {
+      if (prev && prev.isVaultSession) {
+        playerRequestIdRef.current++;
+        return null;
+      }
+      return prev;
+    });
+
+    if (!safeMode) {
+      setSafeMode(true);
+      try {
+        localStorage.setItem('kyorenzu_safe_mode', 'true');
+      } catch {
+        // ignore
+      }
+      setLibraryLoading(true);
+      setCurrentHeroIndex(0);
+      fetch(`${API_BASE}/api/library?nsfw=false`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (d && d.status === 'success') {
+            setHeroAnimes(d.heroAnimes || []);
+            setCategories(d.categories || []);
+          }
+        })
+        .catch(() => {})
+        .finally(() => setLibraryLoading(false));
+    }
+
+    setActiveTab('home');
+    if (silentToast) {
+      setToastMessage(silentToast);
+      setTimeout(() => setToastMessage(null), 2600);
+    }
+  };
+
+  // Auto-lock idle timer while Vault is unlocked (paused during Vault playback)
+  useEffect(() => {
+    const timeoutMin = vaultData?.settings?.autoLockMinutes ?? 0;
+    if (!vaultStatus.unlocked || timeoutMin <= 0) {
+      if (vaultIdleTimerRef.current) {
+        clearTimeout(vaultIdleTimerRef.current);
+        vaultIdleTimerRef.current = null;
+      }
+      return;
+    }
+
+    const resetTimer = () => {
+      if (vaultIdleTimerRef.current) clearTimeout(vaultIdleTimerRef.current);
+      vaultIdleTimerRef.current = setTimeout(() => {
+        if (!inAppPlayer?.isVaultSession) {
+          panicLockVault('Vault locked due to inactivity');
+        }
+      }, timeoutMin * 60 * 1000);
+    };
+
+    resetTimer();
+    const events = ['mousemove', 'keydown', 'mousedown'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    return () => {
+      if (vaultIdleTimerRef.current) clearTimeout(vaultIdleTimerRef.current);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [vaultStatus.unlocked, vaultData?.settings?.autoLockMinutes, inAppPlayer?.isVaultSession]);
 
   // User Library State
   const [userLibrary, setUserLibrary] = useState<any[]>([]);
@@ -310,6 +465,7 @@ function App() {
   const seedInputContainerRef = useRef<HTMLDivElement>(null);
 
   const hasOpenModal = Boolean(
+    showVaultModal ||
     inAppPlayer ||
     showCommandPalette ||
     errorMessage ||
@@ -322,9 +478,25 @@ function App() {
     selectedAnime
   );
 
-  // Global Power-User Keyboard Shortcuts: Ctrl+K, '/', Esc
+  // Global Power-User Keyboard Shortcuts: Ctrl+K, '/', Esc, Ctrl+Shift+V (Vault), Ctrl+Shift+X (Panic Lock)
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'v') {
+        if (getVaultBridge()) {
+          e.preventDefault();
+          setShowVaultModal((prev) => !prev);
+        }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'x') {
+        if (getVaultBridge() && (vaultStatus.unlocked || showVaultModal || inAppPlayer?.isVaultSession)) {
+          e.preventDefault();
+          panicLockVault();
+        }
+        return;
+      }
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setShowCommandPalette(prev => !prev);
@@ -352,6 +524,7 @@ function App() {
           setInAppPlayer(null);
           return;
         }
+        if (showVaultModal) { setShowVaultModal(false); return; }
         if (showCommandPalette) { setShowCommandPalette(false); return; }
         if (errorMessage) { setErrorMessage(null); return; }
         if (videoUrl) { setVideoUrl(null); return; }
@@ -369,6 +542,8 @@ function App() {
     return () => window.removeEventListener('keydown', handleGlobalKey);
   }, [
     hasOpenModal,
+    showVaultModal,
+    vaultStatus.unlocked,
     inAppPlayer,
     showCommandPalette,
     errorMessage,
@@ -1156,6 +1331,32 @@ function App() {
   };
 
   const handleScrobbleEpisode = async (mal_id: number, episode: number) => {
+    // Private Vault scrobbling: write ONLY to encrypted vault.enc
+    if (inAppPlayer?.isVaultSession) {
+      const vBridge = getVaultBridge();
+      if (!vBridge || !vaultStatus.unlocked) return;
+      const existingVault = vaultData?.items.find((i) => i.mal_id === mal_id);
+      const totalEps = existingVault?.total_episodes || inAppPlayer.totalEpisodes || 0;
+      const rawNext = Math.max(existingVault?.episodes_watched || 0, episode);
+      const nextWatched = totalEps > 0 ? Math.min(rawNext, totalEps) : rawNext;
+      const nextStatus =
+        totalEps > 0 && nextWatched >= totalEps
+          ? 'Completed'
+          : existingVault?.status === 'Completed'
+            ? 'Completed'
+            : 'Watching';
+      const res = await vBridge.upsertItem({
+        mal_id,
+        episodes_watched: nextWatched,
+        status: nextStatus,
+      });
+      if (res.ok && res.data) {
+        setVaultStatus(res.status);
+        setVaultData(res.data);
+      }
+      return;
+    }
+
     const existing = userLibrary.find(item => item.mal_id === mal_id);
     const totalEps =
       existing?.total_episodes ||
@@ -1192,12 +1393,85 @@ function App() {
     }
   };
 
+  const handleSecretStash = async (anime: any, existingLibItem?: any) => {
+    const vBridge = getVaultBridge();
+    if (!vBridge || !vaultStatus.configured) return;
+    try {
+      const res = await vBridge.stashItem({
+        mal_id: anime.mal_id,
+        title: anime.title || anime.title_english || `Anime ${anime.mal_id}`,
+        title_original: anime.title_original || null,
+        title_english: anime.title_english || '',
+        cover_url: anime.cover_url || '',
+        genres: anime.genres || '',
+        studio: anime.studio || '',
+        year: anime.year || null,
+        synopsis: anime.synopsis || '',
+        global_score: existingLibItem?.global_score ?? anime.score ?? null,
+        total_episodes: existingLibItem?.total_episodes || anime.episodes || anime.total_episodes || null,
+        episodes_watched: existingLibItem?.episodes_watched || 0,
+        status: existingLibItem?.status || 'Plan to Watch',
+        score: existingLibItem?.score || 0,
+        notes: existingLibItem?.notes || '',
+      });
+      if (!res.ok) {
+        if (res.needsUpgrade) {
+          setShowVaultModal(true);
+        }
+        return;
+      }
+      setVaultStatus(res.status);
+      if (res.data) {
+        setVaultData(res.data);
+      }
+      if (existingLibItem) {
+        await deleteLibraryItem(anime.mal_id);
+      }
+      setSelectedAnime(null);
+      setTimeout(() => setSecretDotPulseKey((k) => k + 1), 80);
+    } catch {
+      // stay silent on stealth stash failure
+    }
+  };
+
+  const handleMoveFromVaultToLibrary = async (item: VaultItem) => {
+    const vBridge = getVaultBridge();
+    if (!vBridge) return;
+    try {
+      const response = await fetch(`${API_BASE}/api/user_library`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mal_id: item.mal_id,
+          status: item.status || 'Plan to Watch',
+          episodes_watched: item.episodes_watched || 0,
+          score: item.score || 0,
+          notes: item.notes || '',
+        }),
+      });
+      if (response.ok) {
+        const rm = await vBridge.removeItem({ mal_id: item.mal_id });
+        if (rm.ok) {
+          setVaultStatus(rm.status);
+          setVaultData(rm.data || null);
+        }
+        fetchUserLibrary();
+        setToastMessage(`Moved "${item.title}" back to Library`);
+        setTimeout(() => setToastMessage(null), 3000);
+      }
+    } catch (err) {
+      console.error('Failed to move item from vault to library:', err);
+    }
+  };
+
   const playEpisode = async (
     title: string,
     alt_title: string | null,
     episode: number,
     mal_id?: number,
-    overrideDub?: boolean
+    overrideDub?: boolean,
+    resumeTime: number = 0,
+    isVaultSession: boolean = false
   ) => {
     const targetMalId = mal_id || (selectedAnime && (selectedAnime.title === title || selectedAnime.title_original === alt_title) ? selectedAnime.mal_id : undefined);
     const effectiveDub = overrideDub !== undefined ? overrideDub : isDub;
@@ -1206,12 +1480,19 @@ function App() {
     // Built-in zero-dependency Electron HLS player
     if (playerBridge) {
       const reqId = ++playerRequestIdRef.current;
-      const libItem = targetMalId ? userLibrary.find(item => item.mal_id === targetMalId) : undefined;
+      const libItem = !isVaultSession && targetMalId ? userLibrary.find(item => item.mal_id === targetMalId) : undefined;
+      const vaultItem = isVaultSession && targetMalId ? vaultData?.items.find(item => item.mal_id === targetMalId) : undefined;
       const totalEpisodes =
+        vaultItem?.total_episodes ||
         libItem?.total_episodes ||
         (selectedAnime && targetMalId && selectedAnime.mal_id === targetMalId
           ? (dynamicEpisodes || selectedAnime.episodes || null)
           : null);
+      const isSameEp = Boolean(
+        inAppPlayer && inAppPlayer.title === title && inAppPlayer.episode === episode
+      );
+      const preservedSubAvail = isSameEp ? inAppPlayer?.subAvailable : undefined;
+      const preservedDubAvail = isSameEp ? inAppPlayer?.dubAvailable : undefined;
 
       setInAppPlayer({
         title,
@@ -1226,6 +1507,11 @@ function App() {
         streams: [],
         initialStreamIndex: 0,
         fallbackToSub: false,
+        fallbackToDub: false,
+        subAvailable: preservedSubAvail,
+        dubAvailable: preservedDubAvail,
+        initialResumeTime: resumeTime,
+        isVaultSession,
       });
 
       try {
@@ -1235,27 +1521,42 @@ function App() {
           episode,
           dub: effectiveDub,
           quality,
+          incognito: isVaultSession,
         });
         if (reqId !== playerRequestIdRef.current) return;
 
         if (res && res.ok && res.streams && res.streams.length > 0) {
+          const resolvedDub = res.dub !== undefined ? res.dub : effectiveDub;
+          const usedFallback = Boolean(res.fallbackToSub || res.fallbackToDub);
+          if (overrideDub !== undefined && !usedFallback) {
+            setIsDub(resolvedDub);
+          }
           setInAppPlayer(prev => prev ? {
             ...prev,
             loading: false,
             error: null,
-            dub: res.dub !== undefined ? res.dub : effectiveDub,
+            dub: resolvedDub,
             fallbackToSub: Boolean(res.fallbackToSub),
+            fallbackToDub: Boolean(res.fallbackToDub),
+            subAvailable: res.subAvailable !== undefined ? res.subAvailable : prev.subAvailable,
+            dubAvailable: res.dubAvailable !== undefined ? res.dubAvailable : prev.dubAvailable,
             streams: res.streams || [],
             initialStreamIndex: res.selectedIndex ?? 0,
+            initialResumeTime: resumeTime,
           } : null);
           if (res.fallbackToSub) {
-            setToastMessage('Dub unavailable — switched to Sub');
+            setToastMessage('Dub unavailable for this episode — playing in Sub');
+            setTimeout(() => setToastMessage(null), 3500);
+          } else if (res.fallbackToDub) {
+            setToastMessage('Sub unavailable for this episode — playing in Dub');
             setTimeout(() => setToastMessage(null), 3500);
           }
         } else {
           setInAppPlayer(prev => prev ? {
             ...prev,
             loading: false,
+            subAvailable: res?.subAvailable !== undefined ? res.subAvailable : prev.subAvailable,
+            dubAvailable: res?.dubAvailable !== undefined ? res.dubAvailable : prev.dubAvailable,
             error: cleanErrorMessage(res?.error || 'Failed to resolve stream.'),
           } : null);
         }
@@ -1278,6 +1579,8 @@ function App() {
       if (!response.ok) throw new Error(data.detail || 'Failed to launch');
       if (data.fallback_to_sub) {
         setToastMessage(`Dub unavailable for this title. Playing in Sub (Ep ${episode})`);
+      } else if (data.fallback_to_dub) {
+        setToastMessage(`Sub unavailable for this title. Playing in Dub (Ep ${episode})`);
       } else {
         setToastMessage(data.message || `Launching player for ${title} Ep ${episode}...`);
       }
@@ -1699,19 +2002,15 @@ function App() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '2px', letterSpacing: '-0.3px', userSelect: 'none' }}>
                 <span style={{ color: 'var(--text-primary)', fontWeight: 900, fontSize: '1.45rem', fontFamily: "'Nunito', sans-serif" }}>Kyō</span>
                 <span style={{ color: 'var(--accent-primary)', fontWeight: 900, fontSize: '1.45rem', fontFamily: "'Nunito', sans-serif" }}>Renzu</span>
-                <span style={{
-                  display: 'inline-block',
-                  width: '6px',
-                  height: '6px',
-                  minWidth: '6px',
-                  minHeight: '6px',
-                  borderRadius: '50%',
-                  background: 'var(--accent-secondary)',
-                  marginLeft: '3px',
-                  marginBottom: '2px',
-                  boxShadow: '0 0 8px var(--accent-secondary)',
-                  flexShrink: 0
-                }} />
+                <span
+                  className="secret-dot-hitbox"
+                  onClick={handleSecretDotClick}
+                >
+                  <span
+                    key={secretDotPulseKey}
+                    className={`secret-dot-trigger ${secretDotPulseKey > 0 ? 'secret-dot-pulse' : ''}`}
+                  />
+                </span>
               </div>
             </div>
             <nav className="header-nav">
@@ -1755,20 +2054,12 @@ function App() {
 
           <div className="header-right">
             <div
-              className={`header-action safe-mode-action ${safeMode ? 'mode-safe' : 'mode-nsfw'}`}
+              className={`header-action header-pill safe-mode-action ${safeMode ? 'mode-safe' : 'mode-nsfw'}`}
               title={safeMode ? 'Safe Mode: ON (18+ Hentai/Erotica hidden; Ecchi allowed). Click to toggle NSFW mode.' : 'Safe Mode: OFF (18+ Explicit content visible). Click to enable Safe Mode.'}
               onClick={toggleSafeMode}
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                padding: '4px 10px',
-                borderRadius: '8px',
                 background: safeMode ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.16)',
                 border: safeMode ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid rgba(244, 63, 94, 0.55)',
-                transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                marginRight: '4px',
                 boxShadow: safeMode ? '0 0 10px rgba(16, 185, 129, 0.15)' : '0 0 12px rgba(244, 63, 94, 0.25)'
               }}
             >
@@ -1777,7 +2068,7 @@ function App() {
               ) : (
                 <ShieldAlert size={14} style={{ color: '#F43F5E' }} />
               )}
-              <span style={{
+              <span className="header-pill-label" style={{
                 fontSize: '0.75rem',
                 fontWeight: 600,
                 letterSpacing: '0.02em',
@@ -1789,24 +2080,16 @@ function App() {
             </div>
 
             <div
-              className={`header-action ota-sync-action ${isSyncingOta ? 'syncing' : ''}`}
+              className={`header-action header-pill ota-sync-action ${isSyncingOta ? 'syncing' : ''}`}
               title={otaStatus.message || 'OTA Database & Multimodal Sync'}
               onClick={triggerOtaSync}
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                padding: '4px 10px',
-                borderRadius: '8px',
                 background: isSyncingOta ? 'rgba(0, 163, 255, 0.18)' : 'var(--bg-glass-subtle)',
                 border: isSyncingOta ? '1px solid var(--accent-primary)' : '1px solid var(--border-specular)',
-                transition: 'all 0.2s ease',
-                marginRight: '4px'
               }}
             >
               <RefreshCw size={14} className={isSyncingOta ? 'spin-animation' : ''} style={{ color: isSyncingOta ? 'var(--accent-secondary)' : 'var(--text-muted)' }} />
-              <span style={{
+              <span className="header-pill-label" style={{
                 fontSize: '0.75rem',
                 fontWeight: 500,
                 color: isSyncingOta ? 'var(--text-primary)' : 'var(--text-secondary)',
@@ -1821,7 +2104,7 @@ function App() {
 
             {desktopEntry?.supported && (
               <div
-                className={`header-action desktop-entry-action ${desktopEntry.installed ? 'installed' : ''}`}
+                className={`header-action header-pill desktop-entry-action ${desktopEntry.installed ? 'installed' : ''}`}
                 title={
                   desktopEntry.installed
                     ? desktopEntry.pathMatchesCurrent
@@ -1831,12 +2114,7 @@ function App() {
                 }
                 onClick={toggleDesktopEntry}
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
                   cursor: desktopEntryBusy ? 'wait' : 'pointer',
-                  padding: '4px 10px',
-                  borderRadius: '8px',
                   background: desktopEntry.installed
                     ? desktopEntry.pathMatchesCurrent
                       ? 'rgba(16, 185, 129, 0.12)'
@@ -1849,8 +2127,6 @@ function App() {
                     : '1px solid var(--border-specular)',
                   opacity: desktopEntryBusy ? 0.65 : 1,
                   pointerEvents: desktopEntryBusy ? 'none' : 'auto',
-                  transition: 'all 0.2s ease',
-                  marginRight: '4px'
                 }}
               >
                 {desktopEntry.installed ? (
@@ -1861,7 +2137,7 @@ function App() {
                 ) : (
                   <Monitor size={14} style={{ color: 'var(--accent-secondary)' }} />
                 )}
-                <span style={{
+                <span className="header-pill-label" style={{
                   fontSize: '0.75rem',
                   fontWeight: 500,
                   color: desktopEntry.installed
@@ -1880,14 +2156,34 @@ function App() {
               </div>
             )}
 
-            <div className="header-action" title="Random Anime" onClick={handleRandomAnime}>
-              <Shuffle size={20} />
+            {vaultStatus.unlocked && (
+              <div
+                className="header-action header-pill"
+                title="Secret Vault is unlocked — click to open (Ctrl+Shift+X to Panic Lock)"
+                onClick={() => setShowVaultModal(true)}
+                style={{
+                  background: 'rgba(168, 85, 247, 0.16)',
+                  border: '1px solid rgba(168, 85, 247, 0.5)',
+                  color: '#d8b4fe',
+                }}
+              >
+                <Unlock size={14} style={{ color: '#d8b4fe' }} />
+                <span className="header-pill-label" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
+                  Vault
+                </span>
+              </div>
+            )}
+
+            <div className="header-divider" aria-hidden="true" />
+
+            <div className="header-action header-icon-btn" title="Random Anime" onClick={handleRandomAnime}>
+              <Shuffle size={19} />
             </div>
-            <div className="header-action" title="Watch2Gether" onClick={() => { setToastMessage('Watch2Gether is coming soon!'); setTimeout(() => setToastMessage(null), 3000); }}>
-              <Users size={20} />
+            <div className="header-action header-icon-btn header-secondary-action" title="Watch2Gether" onClick={() => { setToastMessage('Watch2Gether is coming soon!'); setTimeout(() => setToastMessage(null), 3000); }}>
+              <Users size={19} />
             </div>
-            <div className="header-action notification-bell-container" onClick={() => { setShowNotifications(!showNotifications); if (!showNotifications) markNotificationsRead(); }}>
-              <Bell size={20} />
+            <div className="header-action header-icon-btn notification-bell-container" title="Notifications" onClick={() => { setShowNotifications(!showNotifications); if (!showNotifications) markNotificationsRead(); }}>
+              <Bell size={19} />
               {unreadCount > 0 && <span className="notification-badge">{unreadCount}</span>}
               {showNotifications && (
                 <div className="notification-dropdown" onClick={e => e.stopPropagation()}>
@@ -1937,15 +2233,14 @@ function App() {
               )}
             </div>
             <div
-              className="header-action"
+              className="header-action header-icon-btn"
               title="Color Aesthetics"
               onClick={() => setShowThemeModal(true)}
-              style={{ cursor: 'pointer' }}
             >
-              <Palette size={20} />
+              <Palette size={19} />
             </div>
             <div className="header-action user-profile" title="Profile" onClick={() => { setToastMessage('User Profiles coming soon!'); setTimeout(() => setToastMessage(null), 3000); }}>
-              <User size={20} />
+              <User size={18} />
             </div>
           </div>
         </div>
@@ -1970,6 +2265,14 @@ function App() {
               </div>
               <div className="mobile-nav-link" onClick={() => { setShowThemeModal(true); setIsSidebarExpanded(false); }}>
                 <Palette size={20} /> Themes
+              </div>
+              <div className="mobile-nav-link" onClick={() => { toggleSafeMode(); setIsSidebarExpanded(false); }}>
+                {safeMode ? <ShieldCheck size={20} style={{ color: '#10B981' }} /> : <ShieldAlert size={20} style={{ color: '#F43F5E' }} />}
+                {safeMode ? 'Safe Mode: ON' : '18+ NSFW Mode'}
+              </div>
+              <div className="mobile-nav-link" onClick={() => { triggerOtaSync(); setIsSidebarExpanded(false); }}>
+                <RefreshCw size={20} className={isSyncingOta ? 'spin-animation' : ''} />
+                {isSyncingOta ? 'Syncing Catalog...' : 'OTA Sync'}
               </div>
               {desktopEntry?.supported && (
                 <div
@@ -2175,9 +2478,10 @@ function App() {
                                 </div>
                                 <div
                                   className="cw-play-overlay"
+                                  title="View anime details"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    playEpisode(item.title, item.title_original || null, nextEp, item.mal_id);
+                                    setSelectedAnime(item);
                                   }}
                                 >
                                   <div className="hover-play-btn">
@@ -2539,6 +2843,8 @@ function App() {
               onToggleFavorite={toggleFavorite}
               onUpdateLibraryItem={updateLibraryItem}
               onDeleteLibraryItem={deleteLibraryItem}
+              canSecretStash={Boolean(getVaultBridge() && vaultStatus.configured)}
+              onSecretStash={handleSecretStash}
             />
           )}
 
@@ -2574,21 +2880,45 @@ function App() {
               streams={inAppPlayer.streams}
               initialStreamIndex={inAppPlayer.initialStreamIndex}
               fallbackToSub={inAppPlayer.fallbackToSub}
+              fallbackToDub={inAppPlayer.fallbackToDub}
+              subAvailable={inAppPlayer.subAvailable}
+              dubAvailable={inAppPlayer.dubAvailable}
+              initialResumeTime={inAppPlayer.initialResumeTime}
               onClose={() => {
                 playerRequestIdRef.current++;
                 setInAppPlayer(null);
               }}
               onChangeEpisode={(nextEp) => {
-                playEpisode(inAppPlayer.title, inAppPlayer.altTitle || null, nextEp, inAppPlayer.malId, inAppPlayer.dub);
+                playEpisode(inAppPlayer.title, inAppPlayer.altTitle || null, nextEp, inAppPlayer.malId, inAppPlayer.dub, 0, Boolean(inAppPlayer.isVaultSession));
               }}
-              onToggleDub={(nextDub) => {
-                setIsDub(nextDub);
-                playEpisode(inAppPlayer.title, inAppPlayer.altTitle || null, inAppPlayer.episode, inAppPlayer.malId, nextDub);
+              onToggleDub={(nextDub, resumeTime) => {
+                playEpisode(inAppPlayer.title, inAppPlayer.altTitle || null, inAppPlayer.episode, inAppPlayer.malId, nextDub, resumeTime, Boolean(inAppPlayer.isVaultSession));
               }}
               onRetry={() => {
-                playEpisode(inAppPlayer.title, inAppPlayer.altTitle || null, inAppPlayer.episode, inAppPlayer.malId, inAppPlayer.dub);
+                playEpisode(inAppPlayer.title, inAppPlayer.altTitle || null, inAppPlayer.episode, inAppPlayer.malId, inAppPlayer.dub, inAppPlayer.initialResumeTime || 0, Boolean(inAppPlayer.isVaultSession));
               }}
               onScrobble={handleScrobbleEpisode}
+            />
+          )}
+
+          {showVaultModal && (
+            <VaultModal
+              status={vaultStatus}
+              data={vaultData}
+              onClose={() => setShowVaultModal(false)}
+              onStatusAndData={(s, d) => {
+                setVaultStatus(s);
+                setVaultData(d);
+              }}
+              onPanicLock={() => panicLockVault()}
+              onPlayVaultEpisode={(item, ep) => {
+                playEpisode(item.title, item.title_original || null, ep, item.mal_id, undefined, 0, true);
+              }}
+              onMoveToLibrary={handleMoveFromVaultToLibrary}
+              onToast={(msg) => {
+                setToastMessage(msg);
+                setTimeout(() => setToastMessage(null), 3000);
+              }}
             />
           )}
         </Suspense>
