@@ -1082,8 +1082,11 @@ async def search_anime(
         else:
             query += " ORDER BY members DESC, year DESC"
 
-        offset = (page - 1) * limit
-        query += f" LIMIT {limit} OFFSET {offset}"
+        safe_limit = max(1, min(limit, 100))
+        safe_page = max(1, page)
+        offset = (safe_page - 1) * safe_limit
+        query += " LIMIT ? OFFSET ?"
+        params.extend([safe_limit, offset])
 
         with get_db_connection(ANIME_DATA_DB_PATH, row_factory=sqlite3.Row) as conn:
             cursor = conn.cursor()
@@ -1122,7 +1125,7 @@ async def search_anime(
                     }
                 )
 
-            return {"status": "success", "results": results, "page": page}
+            return {"status": "success", "results": results, "page": safe_page}
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
@@ -1196,7 +1199,7 @@ async def get_episodes_web_search(title: str):
             match = re.search(r"(\d+)\s+Episodes?", s, re.IGNORECASE)
             if match:
                 episodes = int(match.group(1))
-                if 0 < episodes < 1500 and episodes != 2026:
+                if 0 < episodes < 1500:
                     return {"status": "success", "episodes": episodes}
 
         return {"status": "error", "message": "Could not find episode count in web search"}

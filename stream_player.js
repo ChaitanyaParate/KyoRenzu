@@ -9,13 +9,32 @@ const { spawn } = require('child_process');
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const MAX_SESSIONS = 12;
+const MAX_ALLOWED_URLS_PER_SESSION = 20000;
 const RESOLVE_TIMEOUT_MS = 35000;
 const MAX_REDIRECTS = 6;
+const LOCAL_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
 const sessions = new Map();
+const activeResolvers = new Set();
 let proxyServer = null;
 let proxyOrigin = null;
 let proxyStartPromise = null;
+
+function terminateChildProcess(child) {
+  if (!child) return;
+  try {
+    if (process.platform === 'win32' && child.pid) {
+      spawn('taskkill', ['/F', '/T', '/PID', String(child.pid)], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+    } else {
+      child.kill('SIGTERM');
+    }
+  } catch {
+    // ignore
+  }
+}
 
 function stripAnsi(text) {
   if (!text) return '';
@@ -341,12 +360,16 @@ function findAniCliPath(resourcesPath, baseDir) {
   return null;
 }
 
-function findWindowsBash(resourcesPath, baseDir) {
+function findWindowsBash(resourcesPath, baseDir, userDataPath) {
   const candidates = [
     resourcesPath && path.join(resourcesPath, 'bin', 'sh', 'bash.exe'),
     resourcesPath && path.join(resourcesPath, 'bin', 'bash.exe'),
     baseDir && path.join(baseDir, 'bin', 'sh', 'bash.exe'),
     baseDir && path.join(baseDir, 'bin', 'bash.exe'),
+    userDataPath && path.join(userDataPath, 'bin', 'sh', 'bash.exe'),
+    userDataPath && path.join(userDataPath, 'bin', 'bash.exe'),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'KyoRenzu', 'KyoRenzuApp', 'bin', 'sh', 'bash.exe'),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'KyoRenzu', 'KyoRenzuApp', 'bin', 'bash.exe'),
     'C:\\Program Files\\Git\\bin\\bash.exe',
     'C:\\Program Files\\Git\\usr\\bin\\bash.exe',
     'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
@@ -363,6 +386,40 @@ function findWindowsBash(resourcesPath, baseDir) {
     }
   }
   return null;
+}
+
+function findWindowsGitUsrBin(bashExe, resourcesPath, baseDir, userDataPath) {
+  const candidates = [
+    resourcesPath && path.join(resourcesPath, 'bin', 'sh'),
+    resourcesPath && path.join(resourcesPath, 'bin'),
+    baseDir && path.join(baseDir, 'bin', 'sh'),
+    baseDir && path.join(baseDir, 'bin'),
+    userDataPath && path.join(userDataPath, 'bin', 'sh'),
+    userDataPath && path.join(userDataPath, 'bin'),
+    'C:\\Program Files\\Git\\usr\\bin',
+    'C:\\Program Files (x86)\\Git\\usr\\bin',
+  ].filter(Boolean);
+  if (process.env.LOCALAPPDATA) {
+    candidates.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'Git', 'usr', 'bin'));
+  }
+  if (bashExe) {
+    const gitRoot = path.dirname(path.dirname(bashExe));
+    candidates.push(path.join(gitRoot, 'usr', 'bin'));
+  }
+  const seen = new Set();
+  const existing = [];
+  for (const c of candidates) {
+    if (!c || seen.has(c)) continue;
+    seen.add(c);
+    try {
+      if (fs.existsSync(c) && fs.statSync(c).isDirectory()) {
+        existing.push(c);
+      }
+    } catch {
+      // continue
+    }
+  }
+  return existing;
 }
 
 function resolveAniCliDebug({ title, episode, dub, quality, resourcesPath, baseDir, userDataPath }) {
@@ -402,7 +459,7 @@ function resolveAniCliDebug({ title, episode, dub, quality, resourcesPath, baseD
     let cwd;
 
     if (process.platform === 'win32') {
-      const bashExe = findWindowsBash(resourcesPath, baseDir);
+      const bashExe = findWindowsBash(resourcesPath, baseDir, userDataPath);
       if (!bashExe) {
         resolve({
           ok: false,
@@ -410,20 +467,26 @@ function resolveAniCliDebug({ title, episode, dub, quality, resourcesPath, baseD
         });
         return;
       }
-      const shDirs = [
-        path.dirname(bashExe),
-        resourcesPath && path.join(resourcesPath, 'bin', 'sh'),
-        resourcesPath && path.join(resourcesPath, 'bin'),
-        baseDir && path.join(baseDir, 'bin', 'sh'),
-        baseDir && path.join(baseDir, 'bin'),
-      ].filter((d) => {
-        if (!d) return false;
+      const gitUsrBins = findWindowsGitUsrBin(bashExe, resourcesPath, baseDir, userDataPath);
+      const shDirs = [path.dirname(bashExe), ...gitUsrBins].filter((d, idx, arr) => {
+        if (!d || arr.indexOf(d) !== idx) return false;
         try {
           return fs.existsSync(d);
         } catch {
           return false;
         }
       });
+      const bundledTmp = path.join(path.dirname(bashExe), 'tmp');
+      const parentTmp = path.join(path.dirname(path.dirname(bashExe)), 'tmp');
+      for (const tDir of [bundledTmp, parentTmp]) {
+        try {
+          fs.mkdirSync(tDir, { recursive: true });
+        } catch {
+          // ignore
+        }
+      }
+      if (!env.TMP) env.TMP = histDir;
+      if (!env.TEMP) env.TEMP = histDir;
       env.PATH = `${shDirs.join(';')};${env.PATH || ''}`;
       cmd = bashExe;
       cwd = path.dirname(aniCliPath);
@@ -442,6 +505,7 @@ function resolveAniCliDebug({ title, episode, dub, quality, resourcesPath, baseD
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (child) activeResolvers.delete(child);
       resolve(result);
     };
 
@@ -451,17 +515,14 @@ function resolveAniCliDebug({ title, episode, dub, quality, resourcesPath, baseD
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
+      activeResolvers.add(child);
     } catch (err) {
       finish({ ok: false, error: err && err.message ? err.message : String(err) });
       return;
     }
 
     const timer = setTimeout(() => {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
+      terminateChildProcess(child);
       finish({ ok: false, error: 'Timed out while resolving streams from the provider.' });
     }, RESOLVE_TIMEOUT_MS);
 
@@ -572,7 +633,16 @@ async function fetchUpstreamText(targetUrl, headers) {
   });
 }
 
+function allowSessionUrl(sid, absUrl) {
+  const session = sessions.get(sid);
+  if (!session || !absUrl) return;
+  if (!session.allowedUrls.has(absUrl) && session.allowedUrls.size < MAX_ALLOWED_URLS_PER_SESSION) {
+    session.allowedUrls.add(absUrl);
+  }
+}
+
 function makeProxiedUrl(origin, sid, idx, absUrl, isPlaylist = false) {
+  allowSessionUrl(sid, absUrl);
   const suffix = isPlaylist ? '&kind=m3u8' : '';
   return `${origin}/proxy?sid=${encodeURIComponent(sid)}&idx=${encodeURIComponent(idx)}&url=${encodeURIComponent(absUrl)}${suffix}`;
 }
@@ -606,8 +676,12 @@ function rewriteM3u8Playlist(body, baseUrl, origin, sid, idx) {
     .join('\n');
 }
 
-function setCorsHeaders(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+function setCorsHeaders(req, res) {
+  const origin = req && req.headers ? req.headers.origin : undefined;
+  if (origin === 'null' || (origin && LOCAL_ORIGIN_REGEX.test(origin))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Content-Type');
@@ -622,7 +696,7 @@ function lookupStream(sid, idxStr) {
 }
 
 async function handleProxyRequest(req, res) {
-  setCorsHeaders(res);
+  setCorsHeaders(req, res);
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
@@ -740,6 +814,11 @@ async function handleProxyRequest(req, res) {
       res.end('Invalid URL');
       return;
     }
+    if (!found.session.allowedUrls.has(targetUrl)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      res.end('Forbidden proxy target');
+      return;
+    }
 
     const { stream, idx } = found;
     const isM3u8 = kind === 'm3u8' || /\.m3u8(\?|$)/i.test(targetUrl);
@@ -835,6 +914,10 @@ function ensureProxyServer() {
 }
 
 function stopStreamProxy() {
+  for (const child of Array.from(activeResolvers)) {
+    terminateChildProcess(child);
+  }
+  activeResolvers.clear();
   if (proxyServer) {
     try {
       proxyServer.close();
@@ -850,7 +933,13 @@ function stopStreamProxy() {
 
 function registerSession(streams) {
   const sessionId = crypto.randomBytes(12).toString('hex');
-  sessions.set(sessionId, { streams, createdAt: Date.now() });
+  const allowedUrls = new Set();
+  for (const s of streams || []) {
+    if (s.videoUrl) allowedUrls.add(s.videoUrl);
+    if (s.audioUrl) allowedUrls.add(s.audioUrl);
+    if (s.subUrl) allowedUrls.add(s.subUrl);
+  }
+  sessions.set(sessionId, { streams, allowedUrls, createdAt: Date.now() });
   while (sessions.size > MAX_SESSIONS) {
     const oldestKey = sessions.keys().next().value;
     if (oldestKey === undefined) break;

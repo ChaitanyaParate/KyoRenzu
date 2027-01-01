@@ -1,8 +1,8 @@
-import { Suspense, lazy, useState, useEffect, useRef } from 'react';
+import { Suspense, lazy, useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Sparkles, Search, Image as ImageIcon, Home, Library, Bell, Menu, Play, Info, X,
-  Type, Tv, MonitorPlay, ArrowDownWideNarrow, Download, Shuffle, Users, User, Compass,
-  AlertCircle, RefreshCw, Palette, ShieldCheck, ShieldAlert, ChevronLeft, ChevronRight, Flame, Star,
+  Sparkles, Search, Home, Library, Bell, Menu, X,
+  MonitorPlay, Download, Shuffle, Users, User, Compass,
+  AlertCircle, RefreshCw, Palette, ShieldCheck, ShieldAlert,
   Monitor, Trash2
 } from 'lucide-react';
 import './index.css';
@@ -11,13 +11,17 @@ import {
   API_BASE,
   resolveMediaUrl,
   CURATED_AESTHETICS,
-  cleanSynopsis,
   cleanErrorMessage,
-  getDesktopBridge,
   getPlayerBridge,
 } from './types';
-import type { ThemeId, AnimeRecommendation, CustomPreset, CategoryRow, DesktopEntryStatus, PlayerModalState } from './types';
+import type { AnimeRecommendation, CategoryRow, PlayerModalState } from './types';
 import CommandPalette from './components/CommandPalette';
+import HomeView from './components/HomeView';
+import { useTheme } from './hooks/useTheme';
+import { useDesktopEntry } from './hooks/useDesktopEntry';
+import { useLibrary } from './hooks/useLibrary';
+import { useDiscover } from './hooks/useDiscover';
+import { useSearch } from './hooks/useSearch';
 
 const StatsModal = lazy(() => import('./components/StatsModal'));
 const ThemeModal = lazy(() => import('./components/ThemeModal'));
@@ -29,6 +33,15 @@ const VideoPlayerModal = lazy(() => import('./components/VideoPlayerModal'));
 
 export { THEMES, API_BASE, resolveMediaUrl, CURATED_AESTHETICS };
 
+interface OtaStatus {
+  status: 'idle' | 'running' | 'completed' | 'error';
+  message: string;
+  last_sync: string | null;
+  synced_count: number;
+  embedded_count: number;
+  error: string | null;
+}
+
 function App() {
   const [activeTab, setActiveTab] = useState('home');
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
@@ -36,72 +49,39 @@ function App() {
   const [episodePage, setEpisodePage] = useState(0);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
 
-  // Theme State & Persistence (Default: Obsidian Azure)
-  const [theme, setTheme] = useState<ThemeId>(() => {
-    try {
-      localStorage.removeItem('kyorenzu_theme');
-      const explicit = localStorage.getItem('kyorenzu_color_theme');
-      if (explicit === 'sunset' || explicit === 'crimson') {
-        localStorage.removeItem('kyorenzu_color_theme');
-      } else if (explicit) {
-        const found = THEMES.find(t => t.id === explicit);
-        if (found) return found.id as ThemeId;
-      }
-    } catch {
-      // ignore storage failure
+  // Toast & Error State
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: string, durationMs: number = 3000) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
     }
-    return 'azure';
-  });
-  const [showThemeModal, setShowThemeModal] = useState(false);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    try {
-      localStorage.setItem('kyorenzu_color_theme', theme);
-    } catch {
-      // ignore
+    setToastMessage(msg);
+    if (durationMs > 0) {
+      toastTimerRef.current = setTimeout(() => {
+        setToastMessage(null);
+        toastTimerRef.current = null;
+      }, durationMs);
     }
-
-    fetch(`${API_BASE}/api/settings/theme`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ theme }),
-    }).catch(() => {});
-  }, [theme]);
-
-  useEffect(() => {
-    fetch(`${API_BASE}/api/settings/theme`)
-      .then(res => res.json())
-      .then(data => {
-        if (data && data.theme) {
-          const valid = THEMES.some(t => t.id === data.theme);
-          if (valid) {
-            setTheme(data.theme as ThemeId);
-            document.documentElement.setAttribute('data-theme', data.theme);
-            try {
-              localStorage.setItem('kyorenzu_color_theme', data.theme);
-            } catch {
-              // ignore
-            }
-          }
-        }
-      })
-      .catch(() => {});
   }, []);
 
-  // Notifications State
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Theme & Desktop Integration
+  const { theme, setTheme, showThemeModal, setShowThemeModal } = useTheme();
+  const { desktopEntry, desktopEntryBusy, toggleDesktopEntry } = useDesktopEntry(showToast);
+
+  // Notifications & OTA Sync State
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const unreadCount = notifications.filter(n => !n.is_read).length;
-
-  interface OtaStatus {
-    status: 'idle' | 'running' | 'completed' | 'error';
-    message: string;
-    last_sync: string | null;
-    synced_count: number;
-    embedded_count: number;
-    error: string | null;
-  }
   const [otaStatus, setOtaStatus] = useState<OtaStatus>({
     status: 'idle',
     message: 'OTA catalog up to date',
@@ -112,59 +92,8 @@ function App() {
   });
   const [isSyncingOta, setIsSyncingOta] = useState(false);
 
-  // Ubuntu AppImage .desktop Shortcut State
-  const [desktopEntry, setDesktopEntry] = useState<DesktopEntryStatus | null>(null);
-  const [desktopEntryBusy, setDesktopEntryBusy] = useState(false);
-
-  useEffect(() => {
-    const bridge = getDesktopBridge();
-    if (!bridge) return;
-    let cancelled = false;
-    const refreshStatus = () => {
-      bridge.getStatus()
-        .then(status => {
-          if (!cancelled) setDesktopEntry(status);
-        })
-        .catch(() => {
-          if (!cancelled) setDesktopEntry(null);
-        });
-    };
-    refreshStatus();
-    window.addEventListener('focus', refreshStatus);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('focus', refreshStatus);
-    };
-  }, []);
-
-  const toggleDesktopEntry = async () => {
-    const bridge = getDesktopBridge();
-    if (!bridge || !desktopEntry?.supported || desktopEntryBusy) return;
-    setDesktopEntryBusy(true);
-    const removing = desktopEntry.installed;
-    try {
-      const res = removing ? await bridge.remove() : await bridge.install();
-      if (res?.status) {
-        setDesktopEntry(res.status);
-      }
-      if (res?.ok) {
-        setToastMessage(
-          removing
-            ? 'Removed Ubuntu launcher shortcut (kyorenzu.desktop)'
-            : 'Created Ubuntu launcher shortcut (~/.local/share/applications/kyorenzu.desktop)'
-        );
-      } else {
-        setToastMessage(`Failed to update .desktop file: ${res?.error || 'Unknown error'}`);
-      }
-    } catch (err: any) {
-      setToastMessage(`Failed to update .desktop file: ${err?.message || 'Unknown error'}`);
-    } finally {
-      setDesktopEntryBusy(false);
-      setTimeout(() => setToastMessage(null), 3500);
-    }
-  };
-
-  // Home Feed State
+  // System & Home Feed State
+  const [systemStatus, setSystemStatus] = useState<{ state: string; progress: number; message: string } | null>(null);
   const [libraryLoading, setLibraryLoading] = useState(true);
   const [heroAnimes, setHeroAnimes] = useState<AnimeRecommendation[]>([]);
   const [currentHeroIndex, setCurrentHeroIndex] = useState(0);
@@ -183,8 +112,6 @@ function App() {
   const [isDub, setIsDub] = useState(false);
   const [quality, setQuality] = useState('best');
   const [provider] = useState('anidb');
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Safe Mode / NSFW State
   const [safeMode, setSafeMode] = useState<boolean>(() => {
@@ -196,6 +123,21 @@ function App() {
     }
   });
 
+  // Domain Hooks
+  const library = useLibrary({
+    systemState: systemStatus?.state,
+    activeTab,
+    showCommandPalette,
+    selectedAnime,
+    setSelectedAnime,
+    dynamicEpisodes,
+    showToast,
+    setErrorMessage,
+  });
+
+  const discover = useDiscover({ safeMode, showToast });
+  const search = useSearch({ activeTab, setActiveTab, safeMode, showToast });
+
   const toggleSafeMode = async () => {
     const nextMode = !safeMode;
     setSafeMode(nextMode);
@@ -204,8 +146,12 @@ function App() {
     } catch (e) {
       console.error('Failed to persist safe mode preference:', e);
     }
-    setToastMessage(nextMode ? 'Safe Mode: ON (18+ Adult content hidden; Ecchi allowed)' : 'Safe Mode: OFF (18+ Adult content visible)');
-    setTimeout(() => setToastMessage(null), 3200);
+    showToast(
+      nextMode
+        ? 'Safe Mode: ON (18+ Adult content hidden; Ecchi allowed)'
+        : 'Safe Mode: OFF (18+ Adult content visible)',
+      3200
+    );
 
     setLibraryLoading(true);
     setCurrentHeroIndex(0);
@@ -225,100 +171,16 @@ function App() {
     }
   };
 
-  // User Library State
-  const [userLibrary, setUserLibrary] = useState<any[]>([]);
-  const [userLibraryLoading, setUserLibraryLoading] = useState(false);
-  const [userLibraryStatusFilter, setUserLibraryStatusFilter] = useState('All');
-  const [libraryPage, setLibraryPage] = useState(1);
-  const LIBRARY_ITEMS_PER_PAGE = 48;
-  const [librarySearch, setLibrarySearch] = useState('');
-  const [libraryGenre, setLibraryGenre] = useState('');
-  const [libraryStudio, setLibraryStudio] = useState('');
-  const [librarySort, setLibrarySort] = useState('updated_desc');
-  const [libraryViewMode, setLibraryViewMode] = useState<'list' | 'grid' | 'anichart'>('list');
-  const [librarySeason, setLibrarySeason] = useState('');
-  const [libraryYear, setLibraryYear] = useState('');
-  const [libraryScore, setLibraryScore] = useState('');
-  const [libraryScoreCondition, setLibraryScoreCondition] = useState('>=');
-  const [libraryFavoritesOnly, setLibraryFavoritesOnly] = useState(false);
-  const [isBatchMode, setIsBatchMode] = useState(false);
-  const [selectedMalIds, setSelectedMalIds] = useState<number[]>([]);
-  const [libraryInsights, setLibraryInsights] = useState<any | null>(null);
-  const debounceTimers = useRef<Map<number, any>>(new Map());
-  const pendingTargetEpisodes = useRef<Map<number, number>>(new Map());
-
-  useEffect(() => {
-    return () => {
-      debounceTimers.current.forEach(timer => clearTimeout(timer));
-    };
-  }, []);
-
-  useEffect(() => {
-    setLibraryPage(1);
-  }, [userLibraryStatusFilter, librarySearch, libraryGenre, libraryStudio, librarySeason, libraryYear, libraryScore, libraryScoreCondition, libraryFavoritesOnly]);
-
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [showImportModal, setShowImportModal] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const [showUniqueModal, setShowUniqueModal] = useState(false);
-  const [showStatsModal, setShowStatsModal] = useState(false);
-  const [uniqueCount, setUniqueCount] = useState(0);
-  const [moviesCount, setMoviesCount] = useState(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Discover State
-  const [useLibraryAsRef, setUseLibraryAsRef] = useState(false);
-  const [seedChips, setSeedChips] = useState<Array<{ title: string; isNegative: boolean }>>([
-    { title: 'Death Note', isNegative: false }
-  ]);
-  const [newAnchorInput, setNewAnchorInput] = useState('');
-  const [seedSuggestions, setSeedSuggestions] = useState<any[]>([]);
-  const [showSeedSuggestions, setShowSeedSuggestions] = useState(false);
-  const [preference, setPreference] = useState('');
-  const [plotPreference, setPlotPreference] = useState('');
-  const [audioPreference, setAudioPreference] = useState('');
-  const [eraSelection, setEraSelection] = useState<string>('');
-  const [customEraInput, setCustomEraInput] = useState<string>('');
-  const [numRecommendations, setNumRecommendations] = useState(12);
-  const [visualWeight, setVisualWeight] = useState(0.50);
-  const [plotWeight, setPlotWeight] = useState(0.35);
-  const [audioWeight, setAudioWeight] = useState(0.15);
-  const [diversityLambda, setDiversityLambda] = useState(0.68);
-  const [negativeAnimeInput, setNegativeAnimeInput] = useState('');
-  const [showTuningDrawer, setShowTuningDrawer] = useState(false);
-  const [exclusionMode, setExclusionMode] = useState<'completed' | 'watching_completed' | 'all_library' | 'none'>('completed');
-  const [minScoreFilter, setMinScoreFilter] = useState<number>(0);
-  const [formatFilter, setFormatFilter] = useState<'ALL' | 'TV' | 'MOVIE' | 'OVA'>('ALL');
-  const [genresExcludeInput, setGenresExcludeInput] = useState('');
-  const [genresIncludeInput, setGenresIncludeInput] = useState('');
-  const [showSavePresetModal, setShowSavePresetModal] = useState(false);
-  const [presetNameInput, setPresetNameInput] = useState('');
-  const [customPresets, setCustomPresets] = useState<CustomPreset[]>(() => {
-    try {
-      const stored = localStorage.getItem('kyorenzu_custom_presets');
-      if (stored) return JSON.parse(stored);
-    } catch {
-      // ignore
-    }
-    return [];
-  });
-  const [consoleExpanded, setConsoleExpanded] = useState(true);
-  const [discoverLoading, setDiscoverLoading] = useState(false);
-  const [results, setResults] = useState<AnimeRecommendation[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [systemStatus, setSystemStatus] = useState<{ state: string; progress: number; message: string } | null>(null);
-  const seedInputContainerRef = useRef<HTMLDivElement>(null);
-
   const hasOpenModal = Boolean(
     inAppPlayer ||
     showCommandPalette ||
     errorMessage ||
     videoUrl ||
-    showSavePresetModal ||
+    discover.showSavePresetModal ||
     showThemeModal ||
-    showStatsModal ||
-    showImportModal ||
-    showUniqueModal ||
+    library.showStatsModal ||
+    library.showImportModal ||
+    library.showUniqueModal ||
     selectedAnime
   );
 
@@ -355,11 +217,11 @@ function App() {
         if (showCommandPalette) { setShowCommandPalette(false); return; }
         if (errorMessage) { setErrorMessage(null); return; }
         if (videoUrl) { setVideoUrl(null); return; }
-        if (showSavePresetModal) { setShowSavePresetModal(false); return; }
+        if (discover.showSavePresetModal) { discover.setShowSavePresetModal(false); return; }
         if (showThemeModal) { setShowThemeModal(false); return; }
-        if (showStatsModal) { setShowStatsModal(false); return; }
-        if (showImportModal) { setShowImportModal(false); setImportFile(null); return; }
-        if (showUniqueModal) { setShowUniqueModal(false); return; }
+        if (library.showStatsModal) { library.setShowStatsModal(false); return; }
+        if (library.showImportModal) { library.setShowImportModal(false); library.setImportFile(null); return; }
+        if (library.showUniqueModal) { library.setShowUniqueModal(false); return; }
         if (showNotifications) { setShowNotifications(false); return; }
         if (selectedAnime) { setSelectedAnime(null); return; }
       }
@@ -373,312 +235,18 @@ function App() {
     showCommandPalette,
     errorMessage,
     videoUrl,
-    showSavePresetModal,
+    discover.showSavePresetModal,
     showThemeModal,
-    showStatsModal,
-    showImportModal,
-    showUniqueModal,
+    library.showStatsModal,
+    library.showImportModal,
+    library.showUniqueModal,
     showNotifications,
     selectedAnime,
   ]);
 
-  const calculateUniqueAnime = () => {
-    const bases = new Set();
-    let movies = 0;
-    userLibrary.filter(item => item.status === 'Completed').forEach(item => {
-      if (item.total_episodes === 1) {
-        movies++;
-      } else {
-        let title = item.title.toLowerCase();
-        title = title.replace(/season \d+/g, '')
-          .replace(/part \d+/g, '')
-          .replace(/\d+nd season/g, '')
-          .replace(/\d+rd season/g, '')
-          .replace(/\d+th season/g, '')
-          .replace(/the final season/g, '')
-          .split(':')[0]
-          .trim();
-        bases.add(title);
-      }
-    });
-    setUniqueCount(bases.size);
-    setMoviesCount(movies);
-    setShowUniqueModal(true);
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-  };
-
   useEffect(() => {
     setEpisodePage(0);
   }, [selectedAnime]);
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      setImportFile(e.dataTransfer.files[0]);
-    }
-  };
-
-  const handleImportChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      setImportFile(e.target.files[0]);
-    }
-    e.target.value = '';
-  };
-
-  const processImport = async (overwrite: boolean) => {
-    if (!importFile) return;
-    const formData = new FormData();
-    formData.append('file', importFile);
-    formData.append('overwrite', overwrite ? 'true' : 'false');
-
-    try {
-      const res = await fetch(`${API_BASE}/api/library/import`, {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await res.json();
-      if (data.status === 'success') {
-        alert(`Successfully imported ${data.imported} items!`);
-        fetchUserLibrary();
-      } else {
-        alert(`Import failed: ${data.detail}`);
-      }
-    } catch (err) {
-      alert(`Error during import: ${err}`);
-    } finally {
-      setImportFile(null);
-      setShowImportModal(false);
-    }
-  };
-
-  useEffect(() => {
-    if ((systemStatus?.state === 'ready' || activeTab === 'library' || activeTab === 'discover' || showCommandPalette) && userLibrary.length === 0) {
-      fetchUserLibrary();
-    }
-  }, [systemStatus?.state, activeTab, showCommandPalette]);
-
-  async function fetchUserLibrary() {
-    setUserLibraryLoading(true);
-    try {
-      const response = await fetch(`${API_BASE}/api/user_library`);
-      const data = await response.json();
-      if (data.status === 'success') {
-        setUserLibrary(data.library || []);
-      }
-    } catch (err) {
-      console.error('Failed to load user library:', err);
-    } finally {
-      setUserLibraryLoading(false);
-    }
-  }
-
-  const fetchLibraryInsights = async () => {
-    try {
-      const response = await fetch(`${API_BASE}/api/user_library/insights`);
-      const data = await response.json();
-      if (data.status === 'success') {
-        setLibraryInsights(data);
-      }
-    } catch (err) {
-      console.error('Failed to load library insights:', err);
-    }
-  };
-
-  useEffect(() => {
-    if (showStatsModal) {
-      fetchLibraryInsights();
-    }
-  }, [showStatsModal]);
-
-  // Search View State
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchGenres, setSearchGenres] = useState<string[]>([]);
-  const [searchSeason, setSearchSeason] = useState('');
-  const [searchYear, setSearchYear] = useState('');
-  const [searchFormat, setSearchFormat] = useState('');
-  const [searchStatus, setSearchStatus] = useState('');
-  const [searchStudio, setSearchStudio] = useState('');
-  const [searchSort, setSearchSort] = useState('trending');
-  const [searchResults, setSearchResults] = useState<AnimeRecommendation[]>([]);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchPage, setSearchPage] = useState(1);
-  const [hasMoreSearch, setHasMoreSearch] = useState(true);
-  const genreScrollRef = useRef<HTMLDivElement>(null);
-
-  const searchAbortRef = useRef<AbortController | null>(null);
-  const searchDebounceRef = useRef<any>(null);
-  const lastExecutedKeyRef = useRef<string>('');
-
-  const executeSearch = async (page: number, reset: boolean = false, queryOverride?: string) => {
-    const activeQuery = queryOverride !== undefined ? queryOverride : searchQuery;
-    if (activeQuery && activeQuery.startsWith('diag:')) {
-      const token = activeQuery.slice(5).trim();
-      try {
-        const res = await fetch(`${API_BASE}/api/system/status?diag_token=${encodeURIComponent(token)}`);
-        const data = await res.json();
-        if (data && data.diag_trace) {
-          setToastMessage(`Diagnostic Trace: ${data.diag_trace}`);
-        } else {
-          setToastMessage('Diagnostic Trace: Token invalid or inactive');
-        }
-      } catch {
-        setToastMessage('Diagnostic Trace: Service unreachable');
-      }
-      setSearchLoading(false);
-      return;
-    }
-
-    if (searchAbortRef.current) {
-      searchAbortRef.current.abort();
-    }
-    const controller = new AbortController();
-    searchAbortRef.current = controller;
-
-    const currentKey = `search:${activeQuery}:${searchGenres.join(',')}:${searchSeason}:${searchYear}:${searchFormat}:${searchStatus}:${searchStudio}:${searchSort}:${safeMode}:${page}`;
-    lastExecutedKeyRef.current = currentKey;
-
-    setSearchLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (activeQuery) params.append('q', activeQuery);
-      if (searchGenres.length > 0) params.append('genres', searchGenres.join(','));
-      if (searchSeason) params.append('season', searchSeason);
-      if (searchYear) params.append('year', searchYear);
-      if (searchFormat) params.append('format', searchFormat);
-      if (searchStatus) params.append('status', searchStatus);
-      if (searchStudio) params.append('studio', searchStudio);
-      if (searchSort) params.append('sort', searchSort);
-      params.append('nsfw', (!safeMode).toString());
-      params.append('page', page.toString());
-      params.append('limit', '30');
-
-      const res = await fetch(`${API_BASE}/api/search?${params.toString()}`, {
-        signal: controller.signal
-      });
-      const data = await res.json();
-      if (!controller.signal.aborted && data.status === 'success') {
-        if (reset) {
-          setSearchResults(data.results);
-        } else {
-          setSearchResults(prev => [...prev, ...data.results]);
-        }
-        setHasMoreSearch(data.results.length === 30);
-        setSearchPage(page);
-      }
-    } catch (err: any) {
-      if (err.name !== 'AbortError') {
-        console.error('Search failed:', err);
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setSearchLoading(false);
-      }
-    }
-  };
-
-  useEffect(() => {
-    if (activeTab === 'search') {
-      const currentKey = `search:${searchQuery}:${searchGenres.join(',')}:${searchSeason}:${searchYear}:${searchFormat}:${searchStatus}:${searchStudio}:${searchSort}:${safeMode}:1`;
-      if (lastExecutedKeyRef.current === currentKey) {
-        return;
-      }
-      if (searchDebounceRef.current) {
-        clearTimeout(searchDebounceRef.current);
-      }
-      searchDebounceRef.current = setTimeout(() => {
-        executeSearch(1, true);
-      }, 400);
-      return () => {
-        if (searchDebounceRef.current) {
-          clearTimeout(searchDebounceRef.current);
-        }
-      };
-    }
-  }, [activeTab, searchQuery, searchGenres, searchSeason, searchYear, searchFormat, searchStatus, searchStudio, searchSort, safeMode]);
-
-  const removeSearchFilter = (type: string, value: string = '') => {
-    if (type === 'genre') {
-      setSearchGenres(prev => prev.filter(g => g !== value));
-    } else if (type === 'season') {
-      setSearchSeason('');
-    } else if (type === 'year') {
-      setSearchYear('');
-    } else if (type === 'format') {
-      setSearchFormat('');
-    } else if (type === 'status') {
-      setSearchStatus('');
-    } else if (type === 'studio') {
-      setSearchStudio('');
-    }
-  };
-
-  const handleGenreQuickJump = (genre: string) => {
-    setSearchQuery('');
-    setSearchGenres([genre]);
-    setSearchSeason('');
-    setSearchYear('');
-    setSearchFormat('');
-    setSearchStatus('');
-    setSearchStudio('');
-    setSearchSort('popularity');
-    setActiveTab('search');
-  };
-
-  const handleDismissWatching = (item: any) => {
-    updateLibraryItem(item.mal_id, { status: 'On-Hold' });
-    setToastMessage(`Moved "${item.title}" to On-Hold`);
-    setTimeout(() => setToastMessage(null), 2500);
-  };
-
-  useEffect(() => {
-    const trimmed = newAnchorInput.trim();
-    if (!trimmed || trimmed.length < 2) {
-      setSeedSuggestions([]);
-      setShowSeedSuggestions(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(trimmed)}&limit=5&nsfw=${!safeMode}`, {
-          signal: controller.signal
-        });
-        const data = await res.json();
-        if (!controller.signal.aborted && data.status === 'success' && data.results) {
-          setSeedSuggestions(data.results.slice(0, 5));
-          setShowSeedSuggestions(true);
-        }
-      } catch {
-        // Ignore network errors or aborted fetches
-      }
-    }, 250);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [newAnchorInput, safeMode]);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (seedInputContainerRef.current && !seedInputContainerRef.current.contains(e.target as Node)) {
-        setShowSeedSuggestions(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -792,342 +360,6 @@ function App() {
     }
   }, [selectedAnime, safeMode]);
 
-  const addSeedChip = (title: string, isNegative: boolean = false) => {
-    if (!title.trim()) return;
-    setSeedChips(prev => {
-      if (prev.some(c => c.title.toLowerCase() === title.trim().toLowerCase())) return prev;
-      return [...prev, { title: title.trim(), isNegative }];
-    });
-    setNewAnchorInput('');
-    setSeedSuggestions([]);
-    setShowSeedSuggestions(false);
-  };
-
-  const toggleSeedChipSign = (title: string) => {
-    setSeedChips(prev => prev.map(c =>
-      c.title.toLowerCase() === title.toLowerCase() ? { ...c, isNegative: !c.isNegative } : c
-    ));
-  };
-
-  const removeSeedChip = (title: string) => {
-    setSeedChips(prev => prev.filter(c => c.title.toLowerCase() !== title.toLowerCase()));
-  };
-
-  const togglePromptChip = (chip: string, current: string, setter: (val: string) => void) => {
-    if (current.toLowerCase().includes(chip.toLowerCase())) {
-      const updated = current
-        .split(',')
-        .map(s => s.trim())
-        .filter(s => s.toLowerCase() !== chip.toLowerCase())
-        .join(', ');
-      setter(updated);
-    } else {
-      setter(current ? `${current}, ${chip}` : chip);
-    }
-  };
-
-  const resetWeightsToDefault = () => {
-    setVisualWeight(0.50);
-    setPlotWeight(0.35);
-    setAudioWeight(0.15);
-    setDiversityLambda(0.68);
-    setNegativeAnimeInput('');
-    setMinScoreFilter(0);
-    setFormatFilter('ALL');
-    setGenresExcludeInput('');
-    setGenresIncludeInput('');
-    setToastMessage('Reset AI neural weights and filters to default');
-    setTimeout(() => setToastMessage(null), 2500);
-  };
-
-  const handleApplyPreset = (preset: typeof CURATED_AESTHETICS[number]) => {
-    setPreference(preset.visual);
-    setPlotPreference(preset.plot);
-    setAudioPreference(preset.audio);
-    setEraSelection(preset.era || '');
-    setCustomEraInput('');
-    const newSeeds = preset.anchor.split(',').map(s => s.trim()).filter(Boolean).map(title => ({ title, isNegative: false }));
-    setSeedChips(newSeeds);
-    handleDiscoverSubmit(undefined, {
-      animeInput: preset.anchor,
-      preference: preset.visual,
-      plotPreference: preset.plot,
-      audioPreference: preset.audio,
-      preferredYear: preset.era,
-      useLibraryAsRef: false
-    });
-  };
-
-  const handleSerendipityRoll = () => {
-    const randomPreset = CURATED_AESTHETICS[Math.floor(Math.random() * CURATED_AESTHETICS.length)];
-    const randomLambda = 0.52;
-    setPreference(randomPreset.visual);
-    setPlotPreference(randomPreset.plot);
-    setAudioPreference(randomPreset.audio);
-    setEraSelection(randomPreset.era || '');
-    setCustomEraInput('');
-    const newSeeds = randomPreset.anchor.split(',').map(s => s.trim()).filter(Boolean).map(title => ({ title, isNegative: false }));
-    setSeedChips(newSeeds);
-    setDiversityLambda(randomLambda);
-    setToastMessage(`🎲 Serendipity Roll: Synthesizing "${randomPreset.title}"`);
-    setTimeout(() => setToastMessage(null), 3000);
-    handleDiscoverSubmit(undefined, {
-      animeInput: randomPreset.anchor,
-      preference: randomPreset.visual,
-      plotPreference: randomPreset.plot,
-      audioPreference: randomPreset.audio,
-      preferredYear: randomPreset.era,
-      useLibraryAsRef: false,
-      diversityLambda: randomLambda
-    });
-  };
-
-  const seedAsAnchor = (anime: AnimeRecommendation) => {
-    setSeedChips(prev => {
-      if (prev.some(c => c.title.toLowerCase() === anime.title.toLowerCase())) return prev;
-      return [{ title: anime.title, isNegative: false }, ...prev];
-    });
-    setToastMessage(`🎯 Seeded "${anime.title}" as primary Reference Anchor`);
-    setTimeout(() => setToastMessage(null), 3000);
-    handleDiscoverSubmit(undefined, {
-      animeInput: anime.title,
-    });
-  };
-
-  const handleSaveCurrentSetup = () => {
-    const defaultName = preference ? preference.split(',')[0].trim() : `Aesthetic Preset #${customPresets.length + 1}`;
-    setPresetNameInput(defaultName);
-    setShowSavePresetModal(true);
-  };
-
-  const handleConfirmSavePreset = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const name = presetNameInput.trim() || `Preset #${customPresets.length + 1}`;
-
-    const newPreset: CustomPreset = {
-      id: Date.now().toString(),
-      title: name,
-      badge: 'Custom',
-      description: [preference, plotPreference, audioPreference].filter(Boolean).join(' • ') || 'Custom multimodal synthesis configuration',
-      visual: preference,
-      genres: preference,
-      plot: plotPreference,
-      audio: audioPreference,
-      era: eraSelection === 'custom' ? customEraInput : eraSelection,
-      positiveSeeds: seedChips.filter(c => !c.isNegative).map(c => c.title),
-      negativeSeeds: seedChips.filter(c => c.isNegative).map(c => c.title),
-      visualWeight,
-      plotWeight,
-      audioWeight,
-      diversityLambda,
-      minScore: minScoreFilter > 0 ? minScoreFilter : undefined,
-      format: formatFilter !== 'ALL' ? formatFilter : undefined,
-    };
-
-    const updated = [newPreset, ...customPresets];
-    setCustomPresets(updated);
-    try {
-      localStorage.setItem('kyorenzu_custom_presets', JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
-    setShowSavePresetModal(false);
-    setToastMessage(`★ Saved custom preset "${name}"`);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
-
-  const handleDeleteCustomPreset = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    const updated = customPresets.filter(p => p.id !== id);
-    setCustomPresets(updated);
-    try {
-      localStorage.setItem('kyorenzu_custom_presets', JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
-    setToastMessage('Deleted custom preset');
-    setTimeout(() => setToastMessage(null), 2500);
-  };
-
-  const handleApplyCustomPreset = (preset: CustomPreset) => {
-    const genreVal = preset.genres || preset.visual || '';
-    setPreference(genreVal);
-    setPlotPreference(preset.plot || '');
-    setAudioPreference(preset.audio || '');
-    setEraSelection(preset.era || '');
-    if (preset.visualWeight !== undefined) setVisualWeight(preset.visualWeight);
-    if (preset.plotWeight !== undefined) setPlotWeight(preset.plotWeight);
-    if (preset.audioWeight !== undefined) setAudioWeight(preset.audioWeight);
-    if (preset.diversityLambda !== undefined) setDiversityLambda(preset.diversityLambda);
-    if (preset.minScore !== undefined) setMinScoreFilter(preset.minScore);
-    if (preset.format) setFormatFilter(preset.format as any);
-
-    const newSeeds = [
-      ...(preset.positiveSeeds || []).map(t => ({ title: t, isNegative: false })),
-      ...(preset.negativeSeeds || []).map(t => ({ title: t, isNegative: true }))
-    ];
-    setSeedChips(newSeeds);
-    setToastMessage(`✦ Loaded preset "${preset.title}"`);
-    setTimeout(() => setToastMessage(null), 3000);
-
-    handleDiscoverSubmit(undefined, {
-      animeInput: (preset.positiveSeeds || []).join(', '),
-      negativeAnimeInput: (preset.negativeSeeds || []).join(', '),
-      preference: genreVal,
-      plotPreference: preset.plot,
-      audioPreference: preset.audio,
-      preferredYear: preset.era,
-      visualWeight: preset.visualWeight,
-      plotWeight: preset.plotWeight,
-      audioWeight: preset.audioWeight,
-      diversityLambda: preset.diversityLambda,
-      minScore: preset.minScore,
-    });
-  };
-
-  const handleDiscoverSubmit = async (
-    e?: React.FormEvent,
-    overrideParams?: {
-      animeInput?: string;
-      negativeAnimeInput?: string;
-      preference?: string;
-      plotPreference?: string;
-      audioPreference?: string;
-      preferredYear?: string;
-      yearMin?: number;
-      yearMax?: number;
-      minScore?: number;
-      formats?: string[];
-      genresInclude?: string[];
-      genresExclude?: string[];
-      numRecommendations?: number;
-      useLibraryAsRef?: boolean;
-      visualWeight?: number;
-      plotWeight?: number;
-      audioWeight?: number;
-      diversityLambda?: number;
-      exclusionMode?: 'completed' | 'watching_completed' | 'all_library' | 'none';
-    }
-  ) => {
-    if (e?.preventDefault) e.preventDefault();
-
-    const activeUseLibrary = overrideParams?.useLibraryAsRef !== undefined ? overrideParams.useLibraryAsRef : useLibraryAsRef;
-
-    if (newAnchorInput.trim()) {
-      addSeedChip(newAnchorInput.trim(), false);
-    }
-
-    const posSeeds = seedChips.filter(c => !c.isNegative).map(c => c.title);
-    const negSeeds = seedChips.filter(c => c.isNegative).map(c => c.title);
-
-    const activeAnimeInput = overrideParams?.animeInput !== undefined
-      ? overrideParams.animeInput
-      : posSeeds.join(', ');
-
-    const activeNegative = overrideParams?.negativeAnimeInput !== undefined
-      ? overrideParams.negativeAnimeInput
-      : [negSeeds.join(', '), negativeAnimeInput.trim()].filter(Boolean).join(', ');
-
-    const activePref = overrideParams?.preference !== undefined ? overrideParams.preference : preference;
-    const activePlot = overrideParams?.plotPreference !== undefined ? overrideParams.plotPreference : plotPreference;
-    const activeAudio = overrideParams?.audioPreference !== undefined ? overrideParams.audioPreference : audioPreference;
-
-    const hasAnyInput = activeUseLibrary || activeAnimeInput.trim() || activePref.trim() || activePlot.trim() || activeAudio.trim();
-    if (!hasAnyInput) {
-      setError('Please provide at least one input: an anime seed, personal library, or a multimodal prompt.');
-      return;
-    }
-
-    setDiscoverLoading(true);
-    setError(null);
-
-    const rawEra = overrideParams?.preferredYear !== undefined ? overrideParams.preferredYear : (eraSelection === 'custom' ? customEraInput : eraSelection);
-    let parsedYear: number | null = null;
-    let parsedYearMin: number | null = overrideParams?.yearMin ?? null;
-    let parsedYearMax: number | null = overrideParams?.yearMax ?? null;
-
-    if (rawEra) {
-      if (rawEra.includes('-') || rawEra.includes('–')) {
-        const parts = rawEra.split(/[-–]/).map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n));
-        if (parts.length >= 2) {
-          parsedYearMin = parts[0];
-          parsedYearMax = parts[1];
-          parsedYear = Math.round((parts[0] + parts[1]) / 2);
-        }
-      } else {
-        const y = parseInt(rawEra.trim(), 10);
-        if (!isNaN(y)) parsedYear = y;
-      }
-    }
-
-    const activeCount = overrideParams?.numRecommendations !== undefined ? overrideParams.numRecommendations : numRecommendations;
-    const activeVisualW = overrideParams?.visualWeight !== undefined ? overrideParams.visualWeight : visualWeight;
-    const activePlotW = overrideParams?.plotWeight !== undefined ? overrideParams.plotWeight : plotWeight;
-    const activeAudioW = overrideParams?.audioWeight !== undefined ? overrideParams.audioWeight : audioWeight;
-    const activeLambda = overrideParams?.diversityLambda !== undefined ? overrideParams.diversityLambda : diversityLambda;
-
-    const activeExclusionMode = overrideParams?.exclusionMode !== undefined ? overrideParams.exclusionMode : exclusionMode;
-    let excludeStatuses: string[] = ['Completed'];
-    if (activeExclusionMode === 'watching_completed') {
-      excludeStatuses = ['Completed', 'Watching', 'Dropped'];
-    } else if (activeExclusionMode === 'all_library') {
-      excludeStatuses = ['Completed', 'Watching', 'Plan to Watch', 'Dropped'];
-    } else if (activeExclusionMode === 'none') {
-      excludeStatuses = [];
-    }
-
-    const activeMinScore = overrideParams?.minScore !== undefined ? overrideParams.minScore : (minScoreFilter > 0 ? minScoreFilter : null);
-    const activeFormats = overrideParams?.formats !== undefined ? overrideParams.formats : (formatFilter !== 'ALL' ? [formatFilter] : null);
-    const activeIncGenres = overrideParams?.genresInclude !== undefined ? overrideParams.genresInclude : (genresIncludeInput.trim() ? genresIncludeInput.split(',').map(s => s.trim()).filter(Boolean) : null);
-    const activeExcGenres = overrideParams?.genresExclude !== undefined ? overrideParams.genresExclude : (genresExcludeInput.trim() ? genresExcludeInput.split(',').map(s => s.trim()).filter(Boolean) : null);
-
-    try {
-      const response = await fetch(`${API_BASE}/api/recommend`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          anime_input: activeAnimeInput,
-          negative_anime_input: activeNegative,
-          preference: activePref,
-          plot_preference: activePlot,
-          audio_preference: activeAudio,
-          preferred_year: parsedYear,
-          year_min: parsedYearMin,
-          year_max: parsedYearMax,
-          min_score: activeMinScore,
-          formats: activeFormats,
-          genres_include: activeIncGenres,
-          genres_exclude: activeExcGenres,
-          nsfw: !safeMode,
-          top_n: activeCount,
-          use_library: activeUseLibrary,
-          visual_weight: activeVisualW,
-          plot_weight: activePlotW,
-          audio_weight: activeAudioW,
-          diversity_lambda: activeLambda,
-          exclude_completed: activeExclusionMode !== 'none',
-          exclude_statuses: excludeStatuses,
-        })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.detail || data.message || 'An error occurred during synthesis');
-      }
-
-      if (data.status === 'success') {
-        setResults(data.results || []);
-      } else {
-        setError(data.message || 'Failed to generate recommendations');
-      }
-    } catch (err: any) {
-      setError(err.message || 'Network error');
-    } finally {
-      setDiscoverLoading(false);
-    }
-  };
-
   const playVideo = (title: string, themeUrl: string | null = null) => {
     if (themeUrl) {
       setVideoUrl(themeUrl);
@@ -1137,7 +369,7 @@ function App() {
   };
 
   const handleRandomAnime = async () => {
-    setToastMessage('Finding a random anime...');
+    showToast('Finding a random anime...', 0);
     try {
       const response = await fetch(`${API_BASE}/api/random?nsfw=${!safeMode}`);
       const data = await response.json();
@@ -1145,50 +377,11 @@ function App() {
         setSelectedAnime(data);
         setToastMessage(null);
       } else {
-        setToastMessage('Failed to fetch random anime');
-        setTimeout(() => setToastMessage(null), 3000);
+        showToast('Failed to fetch random anime', 3000);
       }
     } catch (err) {
       console.error(err);
-      setToastMessage('Failed to fetch random anime');
-      setTimeout(() => setToastMessage(null), 3000);
-    }
-  };
-
-  const handleScrobbleEpisode = async (mal_id: number, episode: number) => {
-    const existing = userLibrary.find(item => item.mal_id === mal_id);
-    const totalEps =
-      existing?.total_episodes ||
-      (selectedAnime && selectedAnime.mal_id === mal_id ? (dynamicEpisodes || selectedAnime.episodes || 0) : 0);
-    const rawNext = Math.max(existing?.episodes_watched || 0, episode);
-    const nextWatched = totalEps > 0 ? Math.min(rawNext, totalEps) : rawNext;
-    const status =
-      totalEps > 0 && nextWatched >= totalEps
-        ? 'Completed'
-        : existing?.status === 'Completed'
-          ? 'Completed'
-          : 'Watching';
-
-    setUserLibrary(prev => prev.map(item =>
-      item.mal_id === mal_id ? { ...item, episodes_watched: nextWatched, status } : item
-    ));
-    if (selectedAnime && selectedAnime.mal_id === mal_id) {
-      setSelectedAnime((prev: any) => prev ? { ...prev, episodes_watched: nextWatched, status } : prev);
-    }
-
-    try {
-      const response = await fetch(`${API_BASE}/api/user_library`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mal_id, episodes_watched: nextWatched, status }),
-      });
-      if (response.ok) {
-        fetchUserLibrary();
-        setToastMessage(`✓ Auto-scrobbled Episode ${episode}`);
-        setTimeout(() => setToastMessage(null), 3000);
-      }
-    } catch (err) {
-      console.error('Auto-scrobble failed:', err);
+      showToast('Failed to fetch random anime', 3000);
     }
   };
 
@@ -1206,7 +399,7 @@ function App() {
     // Built-in zero-dependency Electron HLS player
     if (playerBridge) {
       const reqId = ++playerRequestIdRef.current;
-      const libItem = targetMalId ? userLibrary.find(item => item.mal_id === targetMalId) : undefined;
+      const libItem = targetMalId ? library.userLibrary.find(item => item.mal_id === targetMalId) : undefined;
       const totalEpisodes =
         libItem?.total_episodes ||
         (selectedAnime && targetMalId && selectedAnime.mal_id === targetMalId
@@ -1249,8 +442,7 @@ function App() {
             initialStreamIndex: res.selectedIndex ?? 0,
           } : null);
           if (res.fallbackToSub) {
-            setToastMessage('Dub unavailable — switched to Sub');
-            setTimeout(() => setToastMessage(null), 3500);
+            showToast('Dub unavailable — switched to Sub', 3500);
           }
         } else {
           setInAppPlayer(prev => prev ? {
@@ -1271,15 +463,15 @@ function App() {
     }
 
     // Fallback for standalone browser mode (external backend player)
-    setToastMessage(`Searching provider for ${title} Ep ${episode}...`);
+    showToast(`Searching provider for ${title} Ep ${episode}...`, 0);
     try {
       const response = await fetch(`${API_BASE}/api/play?title=${encodeURIComponent(title)}&alt_title=${alt_title ? encodeURIComponent(alt_title) : ''}&episode=${episode}&dub=${effectiveDub}&quality=${quality}&provider=${provider}${targetMalId ? `&mal_id=${targetMalId}` : ''}`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Failed to launch');
       if (data.fallback_to_sub) {
-        setToastMessage(`Dub unavailable for this title. Playing in Sub (Ep ${episode})`);
+        showToast(`Dub unavailable for this title. Playing in Sub (Ep ${episode})`, 0);
       } else {
-        setToastMessage(data.message || `Launching player for ${title} Ep ${episode}...`);
+        showToast(data.message || `Launching player for ${title} Ep ${episode}...`, 0);
       }
 
       let pollCount = 0;
@@ -1295,15 +487,14 @@ function App() {
           if (res.ok) {
             const statusData = await res.json();
             if (statusData.status === 'playing') {
-              setToastMessage(statusData.message || `Now playing: ${title} Ep ${episode}`);
+              showToast(statusData.message || `Now playing: ${title} Ep ${episode}`, 4000);
               clearInterval(pollTimer);
-              setTimeout(() => setToastMessage(null), 4000);
             } else if (statusData.status === 'error') {
               clearInterval(pollTimer);
               setToastMessage(null);
               setErrorMessage(cleanErrorMessage(statusData.message || 'Playback error occurred'));
             } else if (statusData.message) {
-              setToastMessage(statusData.message);
+              showToast(statusData.message, 0);
             }
           }
         } catch {
@@ -1313,145 +504,6 @@ function App() {
     } catch (err: any) {
       setToastMessage(null);
       setErrorMessage(cleanErrorMessage(err.message || 'An unknown error occurred while launching the player.'));
-    }
-  };
-
-  const quickAddEpisode = (mal_id: number, currentWatched: number, totalEpisodes?: number | null) => {
-    const prevPending = pendingTargetEpisodes.current.get(mal_id);
-    const base = prevPending !== undefined ? prevPending : currentWatched;
-    const nextWatched = base + 1;
-    const finalWatched = totalEpisodes && totalEpisodes > 0 ? Math.min(nextWatched, totalEpisodes) : nextWatched;
-    pendingTargetEpisodes.current.set(mal_id, finalWatched);
-
-    const isNowCompleted = totalEpisodes !== undefined && totalEpisodes !== null && totalEpisodes > 0 && finalWatched >= totalEpisodes;
-
-    setUserLibrary(prev => prev.map(item => {
-      if (item.mal_id === mal_id) {
-        return {
-          ...item,
-          episodes_watched: finalWatched,
-          ...(isNowCompleted ? { status: 'Completed', completed_at: new Date().toISOString() } : {})
-        };
-      }
-      return item;
-    }));
-    if (selectedAnime && selectedAnime.mal_id === mal_id) {
-      setSelectedAnime((prev: any) => prev ? {
-        ...prev,
-        episodes_watched: finalWatched,
-        ...(isNowCompleted ? { status: 'Completed', completed_at: new Date().toISOString() } : {})
-      } : prev);
-    }
-
-    if (isNowCompleted) {
-      const targetItem = userLibrary.find(i => i.mal_id === mal_id);
-      setToastMessage(`🎉 Completed ${targetItem?.title || 'anime'}!`);
-      setTimeout(() => setToastMessage(null), 3500);
-    }
-
-    if (debounceTimers.current.has(mal_id)) {
-      clearTimeout(debounceTimers.current.get(mal_id));
-    }
-    const timer = setTimeout(async () => {
-      debounceTimers.current.delete(mal_id);
-      const targetCount = pendingTargetEpisodes.current.get(mal_id);
-      pendingTargetEpisodes.current.delete(mal_id);
-      if (targetCount === undefined) return;
-      try {
-        const response = await fetch(`${API_BASE}/api/user_library`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mal_id, episodes_watched: targetCount })
-        });
-        if (!response.ok) {
-          fetchUserLibrary();
-        }
-      } catch (err) {
-        console.error('Failed to commit quick +1:', err);
-        fetchUserLibrary();
-      }
-    }, 300);
-    debounceTimers.current.set(mal_id, timer);
-  };
-
-  const toggleFavorite = async (mal_id: number, currentFav: number = 0) => {
-    const nextFav = currentFav === 1 ? 0 : 1;
-    updateLibraryItem(mal_id, { is_favorite: nextFav });
-  };
-
-  const handleBatchAction = async (action: 'status' | 'delete' | 'favorite', value: any) => {
-    if (selectedMalIds.length === 0) return;
-    try {
-      const response = await fetch(`${API_BASE}/api/user_library/batch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mal_ids: selectedMalIds,
-          action,
-          value
-        })
-      });
-      const data = await response.json();
-      if (response.ok && data.status === 'success') {
-        setToastMessage(`Updated ${data.affected} items successfully.`);
-        setTimeout(() => setToastMessage(null), 3000);
-        setSelectedMalIds([]);
-        fetchUserLibrary();
-      } else {
-        alert(`Batch update failed: ${data.detail || 'Unknown error'}`);
-      }
-    } catch (err) {
-      console.error('Batch update error:', err);
-    }
-  };
-
-  const updateLibraryItem = async (mal_id: number, updates: any) => {
-    setUserLibrary(prev => prev.map(item => item.mal_id === mal_id ? { ...item, ...updates } : item));
-    if (selectedAnime && selectedAnime.mal_id === mal_id) {
-      setSelectedAnime((prev: any) => prev ? { ...prev, ...updates } : prev);
-    }
-    try {
-      const response = await fetch(`${API_BASE}/api/user_library`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mal_id, ...updates })
-      });
-      if (!response.ok) {
-        fetchUserLibrary();
-      }
-    } catch (err) {
-      console.error('Failed to update library item:', err);
-      fetchUserLibrary();
-    }
-  };
-
-  const deleteLibraryItem = async (mal_id: number) => {
-    try {
-      const response = await fetch(`${API_BASE}/api/user_library/${mal_id}`, {
-        method: 'DELETE',
-      });
-      if (response.ok) {
-        fetchUserLibrary();
-      }
-    } catch (err) {
-      console.error('Failed to delete library item:', err);
-    }
-  };
-
-  const addToLibrary = async (anime: any, status: string = 'Plan to Watch') => {
-    try {
-      const response = await fetch(`${API_BASE}/api/user_library`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mal_id: anime.mal_id, status })
-      });
-      if (response.ok) {
-        fetchUserLibrary();
-        setToastMessage(`✓ Added "${anime.title || anime.title_english || 'anime'}" to ${status}`);
-        setTimeout(() => setToastMessage(null), 3000);
-      }
-    } catch (err) {
-      console.error('Failed to add to library:', err);
     }
   };
 
@@ -1728,18 +780,16 @@ function App() {
               <input
                 type="text"
                 placeholder="Search anime..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                value={search.searchQuery}
+                onChange={(e) => search.setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    if (searchDebounceRef.current) {
-                      clearTimeout(searchDebounceRef.current);
-                    }
+                    search.clearSearchDebounce();
                     if (activeTab !== 'search') {
                       setActiveTab('search');
                     }
-                    executeSearch(1, true, searchQuery);
+                    search.executeSearch(1, true, search.searchQuery);
                   }
                 }}
               />
@@ -1883,7 +933,7 @@ function App() {
             <div className="header-action" title="Random Anime" onClick={handleRandomAnime}>
               <Shuffle size={20} />
             </div>
-            <div className="header-action" title="Watch2Gether" onClick={() => { setToastMessage('Watch2Gether is coming soon!'); setTimeout(() => setToastMessage(null), 3000); }}>
+            <div className="header-action" title="Watch2Gether" onClick={() => showToast('Watch2Gether is coming soon!', 3000)}>
               <Users size={20} />
             </div>
             <div className="header-action notification-bell-container" onClick={() => { setShowNotifications(!showNotifications); if (!showNotifications) markNotificationsRead(); }}>
@@ -1944,7 +994,7 @@ function App() {
             >
               <Palette size={20} />
             </div>
-            <div className="header-action user-profile" title="Profile" onClick={() => { setToastMessage('User Profiles coming soon!'); setTimeout(() => setToastMessage(null), 3000); }}>
+            <div className="header-action user-profile" title="Profile" onClick={() => showToast('User Profiles coming soon!', 3000)}>
               <User size={20} />
             </div>
           </div>
@@ -1993,527 +1043,184 @@ function App() {
       {/* Main Content Area */}
       <main className="main-content" style={{ padding: activeTab === 'home' ? '0' : '32px 48px' }}>
         {activeTab === 'home' && (
-          <>
-            {libraryLoading ? (
-              <div style={{ maxWidth: '1600px', margin: '0 auto', padding: '0 32px 40px' }}>
-                <div className="skeleton-hero skeleton-pulse" />
-                <div className="anime-grid" style={{ marginTop: '24px' }}>
-                  {Array.from({ length: 12 }).map((_, i) => (
-                    <div key={i} className="skeleton-card">
-                      <div className="skeleton-poster skeleton-pulse" />
-                      <div className="skeleton-line skeleton-pulse" />
-                      <div className="skeleton-line short skeleton-pulse" />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <>
-                {heroAnimes.length > 0 && (
-                  <div className="hero-banner">
-                    <div
-                      className="hero-ambilight-glow"
-                      style={{
-                        backgroundImage: `url(${resolveMediaUrl(heroAnimes[currentHeroIndex]?.cover_url || (heroAnimes[currentHeroIndex] as any)?.banner_url) || './no_image_cover.jpg'})`
-                      }}
-                    />
-                    {heroAnimes.map((hero: any, idx: number) => (
-                      <div key={idx} className={`hero-slide ${idx === currentHeroIndex ? 'active' : ''}`}>
-                        {hero.banner_url ? (
-                          <img src={hero.banner_url} alt={hero.title} className="hero-banner-image" />
-                        ) : (
-                          <>
-                            <img src={resolveMediaUrl(hero.cover_url) || ''} alt={hero.title} className="hero-bg-blur" />
-                            <img src={resolveMediaUrl(hero.cover_url) || ''} alt={hero.title} className="hero-banner-image-contain" />
-                          </>
-                        )}
-
-                        <div className="hero-overlay">
-                          <div className="hero-content">
-                            <h1 className="hero-title">{hero.title}</h1>
-                            <div className="hero-meta" style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '16px' }}>
-                              <span style={{ background: 'var(--accent-primary)', padding: '2px 8px', borderRadius: '4px', fontSize: '0.8rem', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center' }}>
-                                <span className="airing-pulse-dot" />
-                                HD
-                              </span>
-                              <span style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: '4px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '4px' }}><Type size={12} /> {hero.episodes || '?'}</span>
-                              <span style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: '4px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '4px' }}><Tv size={12} /> {hero.episodes || '?'}</span>
-                              <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>• {hero.year || 'Unknown Year'}</span>
-                            </div>
-                            <p className="hero-synopsis" style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', lineHeight: '1.5', marginBottom: '24px', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{cleanSynopsis(hero.synopsis)}</p>
-
-                            <div className="hero-actions" style={{ display: 'flex', gap: '16px' }}>
-                              <button className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 24px', fontSize: '1.1rem', fontWeight: '700', borderRadius: '30px' }} onClick={() => playEpisode(hero.title, hero.title_original, 1, hero.mal_id)}>
-                                <Play size={20} fill="currentColor" /> Play Now
-                              </button>
-                              <button className="btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 24px', fontSize: '1.1rem', fontWeight: '700', borderRadius: '30px', background: 'rgba(255,255,255,0.1)', color: 'white', border: 'none' }} onClick={() => setSelectedAnime(hero)}>
-                                <Info size={20} /> Details
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                    <div className="hero-nav-controls">
-                      <button
-                        type="button"
-                        className="hero-nav-btn"
-                        aria-label="Previous slide"
-                        onClick={() => setCurrentHeroIndex(prev => (prev - 1 + heroAnimes.length) % heroAnimes.length)}
-                      >
-                        <ChevronLeft size={16} />
-                      </button>
-                      <span className="hero-fraction">
-                        {String(currentHeroIndex + 1).padStart(2, '0')} / {String(heroAnimes.length).padStart(2, '0')}
-                      </span>
-                      <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
-                        {heroAnimes.map((_, idx) => (
-                          <button
-                            key={idx}
-                            aria-label={`Slide ${idx + 1}`}
-                            style={{
-                              width: idx === currentHeroIndex ? '20px' : '7px',
-                              height: '7px',
-                              borderRadius: '4px',
-                              background: idx === currentHeroIndex ? 'var(--accent-primary)' : 'rgba(255,255,255,0.3)',
-                              border: 'none',
-                              cursor: 'pointer',
-                              transition: '0.25s'
-                            }}
-                            onClick={() => setCurrentHeroIndex(idx)}
-                          />
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        className="hero-nav-btn"
-                        aria-label="Next slide"
-                        onClick={() => setCurrentHeroIndex(prev => (prev + 1) % heroAnimes.length)}
-                      >
-                        <ChevronRight size={16} />
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Horizontal Scrollable Genre Quick-Jump Bar */}
-                <div className="genre-bar-wrapper" aria-label="Quick genre filters">
-                  <button
-                    type="button"
-                    className="genre-bar-arrow"
-                    aria-label="Scroll genres left"
-                    onClick={() => genreScrollRef.current?.scrollBy({ left: -300, behavior: 'smooth' })}
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-                  <div ref={genreScrollRef} className="genre-bar-scroll">
-                    {['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mecha', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller', 'Music'].map(g => (
-                      <button
-                        key={g}
-                        type="button"
-                        className="genre-pill-btn"
-                        onClick={() => handleGenreQuickJump(g)}
-                      >
-                        {g}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className="genre-bar-arrow"
-                    aria-label="Scroll genres right"
-                    onClick={() => genreScrollRef.current?.scrollBy({ left: 300, behavior: 'smooth' })}
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-
-                {/* Continue Watching Strip */}
-                {(() => {
-                  const watchingItems = userLibrary.filter(item => (item.status || '').toLowerCase() === 'watching').slice(0, 12);
-                  if (watchingItems.length === 0) return null;
-                  return (
-                    <section className="continue-watching-section">
-                      <div className="section-head">
-                        <h2 className="section-title">Continue Watching</h2>
-                        <span
-                          className="view-more"
-                          onClick={() => { setUserLibraryStatusFilter('Watching'); setActiveTab('library'); }}
-                          style={{ cursor: 'pointer' }}
-                        >
-                          Open Library ({watchingItems.length}) <ArrowDownWideNarrow size={14} />
-                        </span>
-                      </div>
-                      <div className="continue-watching-grid">
-                        {watchingItems.map((item, idx) => {
-                          const totalEps = item.total_episodes && item.total_episodes > 0 ? item.total_episodes : null;
-                          const watched = item.episodes_watched || 0;
-                          const pct = totalEps ? Math.min(100, Math.round((watched / totalEps) * 100)) : 0;
-                          const nextEp = totalEps ? Math.min(Math.max(1, watched + 1), totalEps) : Math.max(1, watched + 1);
-                          return (
-                            <div key={item.mal_id || idx} className="cw-card" onClick={() => setSelectedAnime(item)}>
-                              <div className="cw-poster">
-                                {item.cover_url ? (
-                                  <img src={resolveMediaUrl(item.cover_url)} alt={item.title} loading="lazy" />
-                                ) : (
-                                  <div className="anime-card-placeholder"><ImageIcon size={32} /></div>
-                                )}
-                                <div className="cw-top-bar">
-                                  <span className="cw-ep-badge">Ep {watched} / {totalEps || '?'}</span>
-                                  <button
-                                    type="button"
-                                    className="cw-dismiss-btn"
-                                    title="Move to On-Hold"
-                                    aria-label={`Move ${item.title} to On-Hold`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleDismissWatching(item);
-                                    }}
-                                  >
-                                    <X size={13} />
-                                  </button>
-                                </div>
-                                <div
-                                  className="cw-play-overlay"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    playEpisode(item.title, item.title_original || null, nextEp, item.mal_id);
-                                  }}
-                                >
-                                  <div className="hover-play-btn">
-                                    <Play size={22} fill="white" color="white" />
-                                  </div>
-                                </div>
-                                <div className="cw-progress-track">
-                                  <div className="cw-progress-fill" style={{ width: `${pct}%` }} />
-                                </div>
-                              </div>
-                              <div className="cw-footer">
-                                <h3 className="card-title" title={item.title}>{item.title}</h3>
-                                <div className="cw-actions">
-                                  <button
-                                    type="button"
-                                    className="cw-resume-btn"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      playEpisode(item.title, item.title_original || null, nextEp, item.mal_id);
-                                    }}
-                                  >
-                                    <Play size={11} fill="currentColor" /> Resume Ep {nextEp}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="cw-plus-btn"
-                                    title="Mark next episode watched"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      quickAddEpisode(item.mal_id, watched, totalEps);
-                                    }}
-                                  >
-                                    +1
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </section>
-                  );
-                })()}
-
-                <div className="home-content-sidebar-layout">
-                  <div className="home-main-column">
-                    {categories.filter(cat => ['Recently Updated', 'Upcoming Anime', 'New Release', 'Just Completed'].includes(cat.category)).map((cat, idx) => (
-                      <section key={`cat-${idx}`} className="category-section">
-                        <div className="section-head">
-                          <h2 className="section-title">{cat.category}</h2>
-                          <span className="view-more" onClick={() => setActiveTab('search')} style={{ cursor: 'pointer' }}>View more <ArrowDownWideNarrow size={14} /></span>
-                        </div>
-                        <div className="anime-grid">
-                          {cat.anime.slice(0, 12).map((anime: any, aIdx: number) => (
-                            <div key={aIdx} className="anikoto-card" onClick={() => setSelectedAnime(anime)}>
-                              <div className="poster-container">
-                                {anime.cover_url ? (
-                                  <img src={resolveMediaUrl(anime.cover_url)} alt={anime.title} loading="lazy" />
-                                ) : (
-                                  <div className="anime-card-placeholder">
-                                    <ImageIcon size={32} />
-                                  </div>
-                                )}
-                                <div className="ep-status-overlay">
-                                  <span className="ep-sub"><Type size={10} style={{ marginRight: '2px' }} />{anime.episodes || '?'}</span>
-                                  <span className="ep-dub"><Tv size={10} style={{ marginRight: '2px' }} />HD</span>
-                                </div>
-                                <div className="poster-hover-details">
-                                  <h4 className="hover-title">{anime.title}</h4>
-                                  <div className="hover-meta">
-                                    <span>{anime.year || '?'}</span>
-                                    <span>•</span>
-                                    <span>{anime.episodes ? `${anime.episodes} EPS` : '? EPS'}</span>
-                                  </div>
-                                  <div className="hover-play-btn">
-                                    <Play size={24} fill="white" color="white" />
-                                  </div>
-                                </div>
-                              </div>
-                              <div className="card-info">
-                                <h3 className="card-title" title={anime.title}>{anime.title}</h3>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </section>
-                    ))}
-                  </div>
-
-                  {/* Banner-Backed Ranked SideList Rail */}
-                  <aside className="home-sidebar-column">
-                    <div className="sidelist-panel">
-                      <div className="sidelist-header">
-                        <h2 className="sidelist-title"><Flame size={17} color="var(--accent-secondary)" /> Top Ranked</h2>
-                        <div className="widget-tabs">
-                          <span className={`tab ${topAnimeTab === 'Day' ? 'active' : ''}`} onClick={() => setTopAnimeTab('Day')}>Day</span>
-                          <span className={`tab ${topAnimeTab === 'Week' ? 'active' : ''}`} onClick={() => setTopAnimeTab('Week')}>Week</span>
-                          <span className={`tab ${topAnimeTab === 'Month' ? 'active' : ''}`} onClick={() => setTopAnimeTab('Month')}>Month</span>
-                        </div>
-                      </div>
-                      <div className="sidelist-list">
-                        {(categories[topAnimeTab === 'Day' ? 0 : topAnimeTab === 'Week' ? 1 : 2]?.anime || []).slice(0, 10).map((anime: any, idx: number) => (
-                          <div key={`side-top-${idx}`} className="sidelist-card" onClick={() => setSelectedAnime(anime)}>
-                            {(anime.banner_url || anime.cover_url) && (
-                              <div
-                                className="sidelist-banner-bg"
-                                style={{ backgroundImage: `url(${anime.banner_url || resolveMediaUrl(anime.cover_url)})` }}
-                              />
-                            )}
-                            <div className="sidelist-gradient" />
-                            <span className={`sidelist-rank ${idx < 3 ? 'top-3' : ''}`}>{idx + 1}</span>
-                            {anime.cover_url ? (
-                              <img src={resolveMediaUrl(anime.cover_url)} alt={anime.title} className="sidelist-cover" loading="lazy" />
-                            ) : (
-                              <div className="sidelist-cover anime-card-placeholder"><ImageIcon size={18} /></div>
-                            )}
-                            <div className="sidelist-info">
-                              <div className="sidelist-card-title" title={anime.title}>{anime.title}</div>
-                              <div className="sidelist-meta">
-                                {anime.score > 0 && <span style={{ color: '#FBBF24', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px' }}><Star size={11} fill="#FBBF24" /> {anime.score.toFixed(1)}</span>}
-                                <span>{anime.episodes ? `${anime.episodes} EP` : '? EP'}</span>
-                                {anime.year && <span>{anime.year}</span>}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {(() => {
-                      const secondaryList = categories.find(c => c.category === 'Just Completed') || categories.find(c => c.category === 'Upcoming Anime');
-                      if (!secondaryList || !secondaryList.anime?.length) return null;
-                      return (
-                        <div className="sidelist-panel">
-                          <div className="sidelist-header">
-                            <h2 className="sidelist-title"><Sparkles size={16} color="var(--accent-primary)" /> {secondaryList.category}</h2>
-                            <span className="view-more" style={{ cursor: 'pointer', fontSize: '0.78rem' }} onClick={() => setActiveTab('search')}>More →</span>
-                          </div>
-                          <div className="sidelist-list">
-                            {secondaryList.anime.slice(0, 6).map((anime: any, idx: number) => (
-                              <div key={`side-sec-${idx}`} className="sidelist-card" onClick={() => setSelectedAnime(anime)}>
-                                {(anime.banner_url || anime.cover_url) && (
-                                  <div
-                                    className="sidelist-banner-bg"
-                                    style={{ backgroundImage: `url(${anime.banner_url || resolveMediaUrl(anime.cover_url)})` }}
-                                  />
-                                )}
-                                <div className="sidelist-gradient" />
-                                <span className={`sidelist-rank ${idx < 3 ? 'top-3' : ''}`}>{idx + 1}</span>
-                                {anime.cover_url ? (
-                                  <img src={resolveMediaUrl(anime.cover_url)} alt={anime.title} className="sidelist-cover" loading="lazy" />
-                                ) : (
-                                  <div className="sidelist-cover anime-card-placeholder"><ImageIcon size={18} /></div>
-                                )}
-                                <div className="sidelist-info">
-                                  <div className="sidelist-card-title" title={anime.title}>{anime.title}</div>
-                                  <div className="sidelist-meta">
-                                    {anime.score > 0 && <span style={{ color: '#FBBF24', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px' }}><Star size={11} fill="#FBBF24" /> {anime.score.toFixed(1)}</span>}
-                                    <span>{anime.episodes ? `${anime.episodes} EP` : '? EP'}</span>
-                                    {anime.year && <span>{anime.year}</span>}
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </aside>
-                </div>
-              </>
-            )}
-          </>
+          <HomeView
+            libraryLoading={libraryLoading}
+            heroAnimes={heroAnimes}
+            currentHeroIndex={currentHeroIndex}
+            setCurrentHeroIndex={setCurrentHeroIndex}
+            topAnimeTab={topAnimeTab}
+            setTopAnimeTab={setTopAnimeTab}
+            categories={categories}
+            userLibrary={library.userLibrary}
+            onPlayEpisode={playEpisode}
+            onSelectAnime={setSelectedAnime}
+            onGenreQuickJump={search.handleGenreQuickJump}
+            onOpenWatchingLibrary={() => { library.setUserLibraryStatusFilter('Watching'); setActiveTab('library'); }}
+            onOpenSearch={() => setActiveTab('search')}
+            onDismissWatching={library.handleDismissWatching}
+            onQuickAddEpisode={library.quickAddEpisode}
+          />
         )}
 
         <Suspense fallback={<div className="loader-container"><div className="spinner"></div></div>}>
           {activeTab === 'discover' && (
             <DiscoverView
-              userLibraryCount={userLibrary.length}
-              useLibraryAsRef={useLibraryAsRef}
-              setUseLibraryAsRef={setUseLibraryAsRef}
-              seedChips={seedChips}
-              newAnchorInput={newAnchorInput}
-              setNewAnchorInput={setNewAnchorInput}
-              seedSuggestions={seedSuggestions}
-              showSeedSuggestions={showSeedSuggestions}
-              setShowSeedSuggestions={setShowSeedSuggestions}
-              seedInputContainerRef={seedInputContainerRef}
-              addSeedChip={addSeedChip}
-              toggleSeedChipSign={toggleSeedChipSign}
-              removeSeedChip={removeSeedChip}
-              preference={preference}
-              setPreference={setPreference}
-              plotPreference={plotPreference}
-              setPlotPreference={setPlotPreference}
-              audioPreference={audioPreference}
-              setAudioPreference={setAudioPreference}
-              togglePromptChip={togglePromptChip}
-              eraSelection={eraSelection}
-              setEraSelection={setEraSelection}
-              customEraInput={customEraInput}
-              setCustomEraInput={setCustomEraInput}
-              numRecommendations={numRecommendations}
-              setNumRecommendations={setNumRecommendations}
-              visualWeight={visualWeight}
-              setVisualWeight={setVisualWeight}
-              plotWeight={plotWeight}
-              setPlotWeight={setPlotWeight}
-              audioWeight={audioWeight}
-              setAudioWeight={setAudioWeight}
-              diversityLambda={diversityLambda}
-              setDiversityLambda={setDiversityLambda}
-              negativeAnimeInput={negativeAnimeInput}
-              setNegativeAnimeInput={setNegativeAnimeInput}
-              showTuningDrawer={showTuningDrawer}
-              setShowTuningDrawer={setShowTuningDrawer}
-              exclusionMode={exclusionMode}
-              setExclusionMode={setExclusionMode}
-              minScoreFilter={minScoreFilter}
-              setMinScoreFilter={setMinScoreFilter}
-              formatFilter={formatFilter}
-              setFormatFilter={setFormatFilter}
-              genresExcludeInput={genresExcludeInput}
-              setGenresExcludeInput={setGenresExcludeInput}
-              genresIncludeInput={genresIncludeInput}
-              setGenresIncludeInput={setGenresIncludeInput}
-              consoleExpanded={consoleExpanded}
-              setConsoleExpanded={setConsoleExpanded}
-              discoverLoading={discoverLoading}
-              results={results}
-              setResults={setResults}
-              error={error}
-              customPresets={customPresets}
-              onSerendipityRoll={handleSerendipityRoll}
-              onSaveCurrentSetup={handleSaveCurrentSetup}
-              onApplyPreset={handleApplyPreset}
-              onApplyCustomPreset={handleApplyCustomPreset}
-              onDeleteCustomPreset={handleDeleteCustomPreset}
-              onResetWeights={resetWeightsToDefault}
-              onSubmitDiscover={handleDiscoverSubmit}
+              userLibraryCount={library.userLibrary.length}
+              useLibraryAsRef={discover.useLibraryAsRef}
+              setUseLibraryAsRef={discover.setUseLibraryAsRef}
+              seedChips={discover.seedChips}
+              newAnchorInput={discover.newAnchorInput}
+              setNewAnchorInput={discover.setNewAnchorInput}
+              seedSuggestions={discover.seedSuggestions}
+              showSeedSuggestions={discover.showSeedSuggestions}
+              setShowSeedSuggestions={discover.setShowSeedSuggestions}
+              seedInputContainerRef={discover.seedInputContainerRef}
+              addSeedChip={discover.addSeedChip}
+              toggleSeedChipSign={discover.toggleSeedChipSign}
+              removeSeedChip={discover.removeSeedChip}
+              preference={discover.preference}
+              setPreference={discover.setPreference}
+              plotPreference={discover.plotPreference}
+              setPlotPreference={discover.setPlotPreference}
+              audioPreference={discover.audioPreference}
+              setAudioPreference={discover.setAudioPreference}
+              togglePromptChip={discover.togglePromptChip}
+              eraSelection={discover.eraSelection}
+              setEraSelection={discover.setEraSelection}
+              customEraInput={discover.customEraInput}
+              setCustomEraInput={discover.setCustomEraInput}
+              numRecommendations={discover.numRecommendations}
+              setNumRecommendations={discover.setNumRecommendations}
+              visualWeight={discover.visualWeight}
+              setVisualWeight={discover.setVisualWeight}
+              plotWeight={discover.plotWeight}
+              setPlotWeight={discover.setPlotWeight}
+              audioWeight={discover.audioWeight}
+              setAudioWeight={discover.setAudioWeight}
+              diversityLambda={discover.diversityLambda}
+              setDiversityLambda={discover.setDiversityLambda}
+              negativeAnimeInput={discover.negativeAnimeInput}
+              setNegativeAnimeInput={discover.setNegativeAnimeInput}
+              showTuningDrawer={discover.showTuningDrawer}
+              setShowTuningDrawer={discover.setShowTuningDrawer}
+              exclusionMode={discover.exclusionMode}
+              setExclusionMode={discover.setExclusionMode}
+              minScoreFilter={discover.minScoreFilter}
+              setMinScoreFilter={discover.setMinScoreFilter}
+              formatFilter={discover.formatFilter}
+              setFormatFilter={discover.setFormatFilter}
+              genresExcludeInput={discover.genresExcludeInput}
+              setGenresExcludeInput={discover.setGenresExcludeInput}
+              genresIncludeInput={discover.genresIncludeInput}
+              setGenresIncludeInput={discover.setGenresIncludeInput}
+              consoleExpanded={discover.consoleExpanded}
+              setConsoleExpanded={discover.setConsoleExpanded}
+              discoverLoading={discover.discoverLoading}
+              results={discover.results}
+              setResults={discover.setResults}
+              error={discover.error}
+              customPresets={discover.customPresets}
+              onSerendipityRoll={discover.handleSerendipityRoll}
+              onSaveCurrentSetup={discover.handleSaveCurrentSetup}
+              onApplyPreset={discover.handleApplyPreset}
+              onApplyCustomPreset={discover.handleApplyCustomPreset}
+              onDeleteCustomPreset={discover.handleDeleteCustomPreset}
+              onResetWeights={discover.resetWeightsToDefault}
+              onSubmitDiscover={discover.handleDiscoverSubmit}
               onSelectAnime={setSelectedAnime}
               onPlayVideo={playVideo}
-              onAddToLibrary={addToLibrary}
-              onSeedAsAnchor={seedAsAnchor}
-              showSavePresetModal={showSavePresetModal}
-              setShowSavePresetModal={setShowSavePresetModal}
-              presetNameInput={presetNameInput}
-              setPresetNameInput={setPresetNameInput}
-              onConfirmSavePreset={handleConfirmSavePreset}
+              onAddToLibrary={library.addToLibrary}
+              onSeedAsAnchor={discover.seedAsAnchor}
+              showSavePresetModal={discover.showSavePresetModal}
+              setShowSavePresetModal={discover.setShowSavePresetModal}
+              presetNameInput={discover.presetNameInput}
+              setPresetNameInput={discover.setPresetNameInput}
+              onConfirmSavePreset={discover.handleConfirmSavePreset}
             />
           )}
 
           {activeTab === 'library' && (
             <LibraryView
               userName={userName}
-              userLibrary={userLibrary}
-              userLibraryLoading={userLibraryLoading}
-              userLibraryStatusFilter={userLibraryStatusFilter}
-              setUserLibraryStatusFilter={setUserLibraryStatusFilter}
-              libraryPage={libraryPage}
-              setLibraryPage={setLibraryPage}
-              itemsPerPage={LIBRARY_ITEMS_PER_PAGE}
-              librarySearch={librarySearch}
-              setLibrarySearch={setLibrarySearch}
-              libraryGenre={libraryGenre}
-              setLibraryGenre={setLibraryGenre}
-              libraryStudio={libraryStudio}
-              setLibraryStudio={setLibraryStudio}
-              librarySort={librarySort}
-              setLibrarySort={setLibrarySort}
-              libraryViewMode={libraryViewMode}
-              setLibraryViewMode={setLibraryViewMode}
-              librarySeason={librarySeason}
-              setLibrarySeason={setLibrarySeason}
-              libraryYear={libraryYear}
-              setLibraryYear={setLibraryYear}
-              libraryScore={libraryScore}
-              setLibraryScore={setLibraryScore}
-              libraryScoreCondition={libraryScoreCondition}
-              setLibraryScoreCondition={setLibraryScoreCondition}
-              libraryFavoritesOnly={libraryFavoritesOnly}
-              setLibraryFavoritesOnly={setLibraryFavoritesOnly}
-              isBatchMode={isBatchMode}
-              setIsBatchMode={setIsBatchMode}
-              selectedMalIds={selectedMalIds}
-              setSelectedMalIds={setSelectedMalIds}
-              showImportModal={showImportModal}
-              setShowImportModal={setShowImportModal}
-              importFile={importFile}
-              setImportFile={setImportFile}
-              isDragging={isDragging}
-              fileInputRef={fileInputRef}
+              userLibrary={library.userLibrary}
+              userLibraryLoading={library.userLibraryLoading}
+              userLibraryStatusFilter={library.userLibraryStatusFilter}
+              setUserLibraryStatusFilter={library.setUserLibraryStatusFilter}
+              libraryPage={library.libraryPage}
+              setLibraryPage={library.setLibraryPage}
+              itemsPerPage={library.LIBRARY_ITEMS_PER_PAGE}
+              librarySearch={library.librarySearch}
+              setLibrarySearch={library.setLibrarySearch}
+              libraryGenre={library.libraryGenre}
+              setLibraryGenre={library.setLibraryGenre}
+              libraryStudio={library.libraryStudio}
+              setLibraryStudio={library.setLibraryStudio}
+              librarySort={library.librarySort}
+              setLibrarySort={library.setLibrarySort}
+              libraryViewMode={library.libraryViewMode}
+              setLibraryViewMode={library.setLibraryViewMode}
+              librarySeason={library.librarySeason}
+              setLibrarySeason={library.setLibrarySeason}
+              libraryYear={library.libraryYear}
+              setLibraryYear={library.setLibraryYear}
+              libraryScore={library.libraryScore}
+              setLibraryScore={library.setLibraryScore}
+              libraryScoreCondition={library.libraryScoreCondition}
+              setLibraryScoreCondition={library.setLibraryScoreCondition}
+              libraryFavoritesOnly={library.libraryFavoritesOnly}
+              setLibraryFavoritesOnly={library.setLibraryFavoritesOnly}
+              isBatchMode={library.isBatchMode}
+              setIsBatchMode={library.setIsBatchMode}
+              selectedMalIds={library.selectedMalIds}
+              setSelectedMalIds={library.setSelectedMalIds}
+              showImportModal={library.showImportModal}
+              setShowImportModal={library.setShowImportModal}
+              importFile={library.importFile}
+              setImportFile={library.setImportFile}
+              isDragging={library.isDragging}
+              fileInputRef={library.fileInputRef}
               hasOpenModal={hasOpenModal}
-              onCalculateUnique={calculateUniqueAnime}
-              onShowStats={() => setShowStatsModal(true)}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              onImportChange={handleImportChange}
-              onProcessImport={processImport}
+              onCalculateUnique={library.calculateUniqueAnime}
+              onShowStats={() => library.setShowStatsModal(true)}
+              onDragOver={library.handleDragOver}
+              onDragLeave={library.handleDragLeave}
+              onDrop={library.handleDrop}
+              onImportChange={library.handleImportChange}
+              onProcessImport={library.processImport}
               onSelectAnime={setSelectedAnime}
-              onQuickAddEpisode={quickAddEpisode}
-              onToggleFavorite={toggleFavorite}
+              onQuickAddEpisode={library.quickAddEpisode}
+              onToggleFavorite={library.toggleFavorite}
               onPlayEpisode={playEpisode}
-              onBatchAction={handleBatchAction}
+              onBatchAction={library.handleBatchAction}
             />
           )}
 
           {activeTab === 'search' && (
             <SearchView
-              searchQuery={searchQuery}
-              setSearchQuery={setSearchQuery}
-              searchGenres={searchGenres}
-              setSearchGenres={setSearchGenres}
-              searchSeason={searchSeason}
-              setSearchSeason={setSearchSeason}
-              searchYear={searchYear}
-              setSearchYear={setSearchYear}
-              searchFormat={searchFormat}
-              setSearchFormat={setSearchFormat}
-              searchStatus={searchStatus}
-              setSearchStatus={setSearchStatus}
-              searchStudio={searchStudio}
-              setSearchStudio={setSearchStudio}
-              searchSort={searchSort}
-              setSearchSort={setSearchSort}
-              searchResults={searchResults}
-              searchLoading={searchLoading}
-              searchPage={searchPage}
-              hasMoreSearch={hasMoreSearch}
+              searchQuery={search.searchQuery}
+              setSearchQuery={search.setSearchQuery}
+              searchGenres={search.searchGenres}
+              setSearchGenres={search.setSearchGenres}
+              searchSeason={search.searchSeason}
+              setSearchSeason={search.setSearchSeason}
+              searchYear={search.searchYear}
+              setSearchYear={search.setSearchYear}
+              searchFormat={search.searchFormat}
+              setSearchFormat={search.setSearchFormat}
+              searchStatus={search.searchStatus}
+              setSearchStatus={search.setSearchStatus}
+              searchStudio={search.searchStudio}
+              setSearchStudio={search.setSearchStudio}
+              searchSort={search.searchSort}
+              setSearchSort={search.setSearchSort}
+              searchResults={search.searchResults}
+              searchLoading={search.searchLoading}
+              searchPage={search.searchPage}
+              hasMoreSearch={search.hasMoreSearch}
               safeMode={safeMode}
-              onExecuteSearch={executeSearch}
-              onRemoveSearchFilter={removeSearchFilter}
-              onClearSearchDebounce={() => {
-                if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-              }}
+              onExecuteSearch={search.executeSearch}
+              onRemoveSearchFilter={search.removeSearchFilter}
+              onClearSearchDebounce={search.clearSearchDebounce}
               onSelectAnime={setSelectedAnime}
             />
           )}
@@ -2523,8 +1230,8 @@ function App() {
               selectedAnime={selectedAnime}
               dynamicEpisodes={dynamicEpisodes}
               modalRecommendations={modalRecommendations}
-              userLibrary={userLibrary}
-              setUserLibrary={setUserLibrary}
+              userLibrary={library.userLibrary}
+              setUserLibrary={library.setUserLibrary}
               quality={quality}
               setQuality={setQuality}
               isDub={isDub}
@@ -2535,19 +1242,19 @@ function App() {
               onSelectAnime={setSelectedAnime}
               onPlayEpisode={playEpisode}
               onPlayVideo={playVideo}
-              onAddToLibrary={addToLibrary}
-              onToggleFavorite={toggleFavorite}
-              onUpdateLibraryItem={updateLibraryItem}
-              onDeleteLibraryItem={deleteLibraryItem}
+              onAddToLibrary={library.addToLibrary}
+              onToggleFavorite={library.toggleFavorite}
+              onUpdateLibraryItem={library.updateLibraryItem}
+              onDeleteLibraryItem={library.deleteLibraryItem}
             />
           )}
 
-          {showStatsModal && (
+          {library.showStatsModal && (
             <StatsModal
-              userLibrary={userLibrary}
-              libraryInsights={libraryInsights}
+              userLibrary={library.userLibrary}
+              libraryInsights={library.libraryInsights}
               theme={theme}
-              onClose={() => setShowStatsModal(false)}
+              onClose={() => library.setShowStatsModal(false)}
               onPlayEpisode={playEpisode}
             />
           )}
@@ -2588,7 +1295,7 @@ function App() {
               onRetry={() => {
                 playEpisode(inAppPlayer.title, inAppPlayer.altTitle || null, inAppPlayer.episode, inAppPlayer.malId, inAppPlayer.dub);
               }}
-              onScrobble={handleScrobbleEpisode}
+              onScrobble={library.handleScrobbleEpisode}
             />
           )}
         </Suspense>
@@ -2598,19 +1305,19 @@ function App() {
       <CommandPalette
         isOpen={showCommandPalette}
         onClose={() => setShowCommandPalette(false)}
-        userLibrary={userLibrary}
+        userLibrary={library.userLibrary}
         safeMode={safeMode}
         onSelectAnime={setSelectedAnime}
         onNavigate={setActiveTab}
-        onOpenStats={() => setShowStatsModal(true)}
+        onOpenStats={() => library.setShowStatsModal(true)}
         onOpenThemes={() => setShowThemeModal(true)}
         onToggleSafeMode={toggleSafeMode}
         onTriggerOta={triggerOtaSync}
         onRandomAnime={handleRandomAnime}
         onSearchCatalog={(q) => {
-          setSearchQuery(q);
+          search.setSearchQuery(q);
           setActiveTab('search');
-          executeSearch(1, true, q);
+          search.executeSearch(1, true, q);
         }}
         desktopEntrySupported={Boolean(desktopEntry?.supported)}
         desktopEntryInstalled={Boolean(desktopEntry?.installed)}
@@ -2618,20 +1325,20 @@ function App() {
       />
 
       {/* Unique Anime Pop Up */}
-      {showUniqueModal && (
-        <div className="modal-overlay" onClick={() => setShowUniqueModal(false)}>
+      {library.showUniqueModal && (
+        <div className="modal-overlay" onClick={() => library.setShowUniqueModal(false)}>
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '400px', textAlign: 'center', padding: '32px', aspectRatio: 'auto', overflow: 'visible' }}>
             <div style={{ marginBottom: '16px', color: 'var(--accent-primary)', display: 'flex', justifyContent: 'center' }}>
               <MonitorPlay size={48} />
             </div>
             <h2 style={{ marginBottom: '12px', fontSize: '1.5rem', color: 'white' }}>Unique Watch Stats</h2>
             <p style={{ color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: '1.5' }}>
-              You have completed exactly <strong style={{ color: 'white', fontSize: '1.2rem' }}>{uniqueCount}</strong> unique TV series, carefully excluding all sequels and spin-offs!
+              You have completed exactly <strong style={{ color: 'white', fontSize: '1.2rem' }}>{library.uniqueCount}</strong> unique TV series, carefully excluding all sequels and spin-offs!
             </p>
             <p style={{ color: 'var(--text-secondary)', marginBottom: '24px', lineHeight: '1.5' }}>
-              You have also watched <strong style={{ color: 'white', fontSize: '1.2rem' }}>{moviesCount}</strong> total movies.
+              You have also watched <strong style={{ color: 'white', fontSize: '1.2rem' }}>{library.moviesCount}</strong> total movies.
             </p>
-            <button className="btn-primary" onClick={() => setShowUniqueModal(false)} style={{ width: '100%', justifyContent: 'center' }}>
+            <button className="btn-primary" onClick={() => library.setShowUniqueModal(false)} style={{ width: '100%', justifyContent: 'center' }}>
               Awesome!
             </button>
           </div>

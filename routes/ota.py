@@ -75,7 +75,7 @@ async def trigger_ota_sync():
 async def get_notifications():
     try:
         with get_db_connection(USER_LIBRARY_DB_PATH, row_factory=__import__("sqlite3").Row) as conn:
-            conn.execute(f"ATTACH DATABASE '{ANIME_DATA_DB_PATH}' AS anime_db")
+            conn.execute("ATTACH DATABASE ? AS anime_db", (ANIME_DATA_DB_PATH,))
             rows = conn.execute("""
                 SELECT n.*, a.title_english, a.genres, a.episodes as total_episodes, a.season, a.year, a.image_url, a.local_image_path, a.synopsis, a.score as global_score
                 FROM notifications n

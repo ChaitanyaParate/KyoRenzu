@@ -6,7 +6,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![React 19](https://img.shields.io/badge/React-19.2-61dafb.svg)](https://react.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)](https://fastapi.tiangolo.com/)
-[![Vite 6](https://img.shields.io/badge/Vite-6.x-646CFF.svg)](https://vitejs.dev/)
+[![Vite 8](https://img.shields.io/badge/Vite-8.x-646CFF.svg)](https://vitejs.dev/)
 [![Electron 44](https://img.shields.io/badge/Electron-44.0-47848F.svg)](https://www.electronjs.org/)
 [![MPV IPC](https://img.shields.io/badge/Player-Built--in%20HLS.js%20%7C%20Zero%20External%20Deps-purple.svg)](https://github.com/video-dev/hls.js/)
 [![SQLite WAL](https://img.shields.io/badge/Storage-SQLite3%20WAL-003B57.svg)](https://www.sqlite.org/wal.html)
@@ -176,7 +176,7 @@ flowchart LR
     
     subgraph PipelineLinux ["Automated Linux Packaging Pipeline"]
         CleanBuild[".build_venv\n(Isolated Environment)"] --> PipCPU["pip install torch torchvision\n--index-url download.pytorch.org/whl/cpu"]
-        PipCPU --> ExcludeBloat["PyInstaller api.spec\nExclude: nvidia, triton, scipy, pandas,\nsklearn, matplotlib, cv2, gradio, numba"]
+        PipCPU --> ExcludeBloat["PyInstaller api.spec\nExclude: nvidia, triton, pandas,\nmatplotlib, cv2, gradio, numba"]
         ExcludeBloat --> TVOps["Glob & Bundle torchvision C++ ops\n(_C_stable.so, image_stable.so, torchvision.libs)"]
         TVOps --> FilterCuda["Dynamic Binary Filter\nStrip: *cuda*, *nvrtc*, *test*, protoc\nPreserve: torch_shm_manager"]
         FilterCuda --> StripSymbols["ELF Symbol Stripping\n(strip=True in EXE)\nSaves 85MB on PyTorch, 30MB on curl_cffi"]
@@ -189,7 +189,7 @@ flowchart LR
 
 ### 2. Windows Portable Single-Executable Pipeline
 
-On Windows, `build_windows_portable.bat` automatically configures an isolated build environment (`.build_venv_win`), bundles a portable copy of `mpv.exe`, extracts a standalone POSIX shell runtime (`bin/sh/`), compiles `dist/api/api.exe`, and packages everything into a single portable `.exe`:
+On Windows, `build_windows_portable.bat` automatically configures an isolated build environment (`.build_venv_win`), optionally bundles a portable copy of `mpv.exe` (when `BUNDLE_MPV=1`), extracts a standalone POSIX shell runtime (`bin/sh/`), compiles `dist/api/api.exe`, and packages everything into a single portable `.exe`:
 
 ```mermaid
 flowchart LR
@@ -197,7 +197,7 @@ flowchart LR
     
     subgraph PipelineWin ["Windows Bundling & Packaging Engine"]
         WinVenv --> PyInstWin["PyInstaller api.spec\n(Compile dist/api/api.exe)"]
-        PyInstWin --> BundleMPV["Bundle Portable MPV\n(bin/mpv.exe)"]
+        PyInstWin --> BundleMPV["Optional Portable MPV\n(BUNDLE_MPV=1 -> bin/mpv.exe)"]
         BundleMPV --> BundleShell["Bundle Standalone POSIX Shell\n(bin/sh/bash.exe, sed, grep, awk, curl)"]
         BundleShell --> ReactBuild["Build React 19 Frontend\n(web/dist/index.html)"]
     end
@@ -428,7 +428,7 @@ The maximum similarity per candidate is extracted using `np.max(M_sim, axis=1)`.
 
 ## 🎨 AI Discover Studio & Color Aesthetic Studio
 
-The **AI Discover Studio** ([web/src/App.tsx](web/src/App.tsx)) is KyōRenzu's cross-modal synthesis console. It features progressive disclosure, interactive negative repulsor chips, hard metadata constraint pruning, flexible era controls, custom user preset persistence, and a 12-theme OLED design system.
+The **AI Discover Studio** ([web/src/components/DiscoverView.tsx](web/src/components/DiscoverView.tsx)) is KyōRenzu's cross-modal synthesis console. It features progressive disclosure, interactive negative repulsor chips, hard metadata constraint pruning, flexible era controls, custom user preset persistence, and a 13-theme OLED design system.
 
 ```mermaid
 flowchart TD
@@ -456,7 +456,7 @@ flowchart TD
     subgraph PresetsThemes ["Presets & Design Systems"]
         CustomModal["Native In-App Modal\n(renderSavePresetModal)\nPersists to localStorage & Instant UI Grid Update"]
         PresetGrid["Symmetrical 4x2 Theme-Cohesive Grid\n(Custom User Presets with Delete × + Curated Presets)"]
-        ThemeStudio["Color Aesthetic Studio\n(12 OLED Themes with Obsidian Azure Default)"]
+        ThemeStudio["Color Aesthetic Studio\n(13 OLED Themes with Obsidian Azure Default)"]
     end
 
     Seeds --> QueryBuild
@@ -534,8 +534,8 @@ KyōRenzu ships with 8 out-of-the-box multimodal presets organized in a responsi
 
 - **Cross-Environment In-App Modal (`renderSavePresetModal`)**: Replaced browser `window.prompt` with an in-app glassmorphic modal, ensuring zero crashes on desktop Linux AppImage and Windows Portable .exe. Custom presets are dynamically stored in `localStorage` and persisted across sessions.
 
-### 7. Color Aesthetic Studio (12 OLED Colorways)
-KyōRenzu features 12 hand-tuned color themes built for OLED displays, with **Obsidian Azure** set as default:
+### 7. Color Aesthetic Studio (13 OLED Colorways)
+KyōRenzu features 13 hand-tuned color themes built for OLED displays, with **Obsidian Azure** set as default:
 - **Obsidian Azure** (Default): Electric Cerulean (`#00A3FF`) & Neon Rose (`#FF2A85`) on Deep Obsidian (`#07080B`).
 - **Cyberpunk Syndicate**: Neon Violet (`#B026FF`) & Laser Yellow (`#FFDE59`) on Cyber Void (`#08060E`).
 - **Emerald Kodama**: Studio Ghibli Forest Green (`#00E5A3`) & Warm Amber (`#F59E0B`) on Moss Obsidian (`#050B08`).
@@ -548,6 +548,7 @@ KyōRenzu features 12 hand-tuned color themes built for OLED displays, with **Ob
 - **Neon Sakura Bloom**: Spring Blossom Pink (`#F472B6`) & Sky Cerulean (`#38BDF8`) on Hanami Dark (`#0A060A`).
 - **Bifrost Arctic**: Glacial Cyan (`#38E1FF`) & Aurora Indigo (`#818CF8`) on Frost Obsidian (`#05090F`).
 - **Dragon's Inferno**: Molten Ember (`#FF5722`) & Golden Flame (`#FBBF24`) on Ash Black (`#0B0604`).
+- **Pure OLED Black**: Pitch Black (`#000000`) with Sky Cerulean (`#38BDF8`) & Rose (`#F43F5E`) high-contrast accents.
 
 Theme preferences are persisted across restarts via dual-layer synchronization: local browser `localStorage` + backend SQLite (`user_library.db:app_settings`).
 
@@ -1085,7 +1086,7 @@ npm start
 ### Step 6: Package Standalone Distributables
 
 #### Option A: Windows (Single-Command Automated Build)
-KyōRenzu provides a fully automated one-click batch script that creates an isolated build environment (`.build_venv_win`), installs CPU PyTorch, downloads portable `mpv.exe`, configures the standalone `bin/sh/` POSIX runtime, builds React, compiles `api.exe`, and packages the standalone portable executable:
+KyōRenzu provides a fully automated one-click batch script that creates an isolated build environment (`.build_venv_win`), installs CPU PyTorch, configures the standalone `bin/sh/` POSIX runtime (and optionally downloads `mpv.exe` if `BUNDLE_MPV=1`), builds React, compiles `api.exe`, and packages the standalone portable executable:
 
 ```cmd
 build_windows_portable.bat
@@ -1111,9 +1112,9 @@ The resulting portable executable will be generated at:
 python3 -m venv .build_venv
 ./.build_venv/bin/pip install --upgrade pip
 ./.build_venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-./.build_venv/bin/pip install pyinstaller transformers sentence_transformers fastapi uvicorn rapidfuzz cloudscraper beautifulsoup4 gdown appdirs
+./.build_venv/bin/pip install pyinstaller transformers sentence_transformers fastapi uvicorn rapidfuzz cloudscraper beautifulsoup4 gdown appdirs httpx aiohttp python-multipart
 
-# 2. Build the React Vite 6 Web UI (~1.4s)
+# 2. Build the React Vite 8 Web UI (~1.4s)
 npm run build:react
 
 # 3. Compile slim hardware-agnostic CPU Python binary (~1.5 mins, 243 MB)
