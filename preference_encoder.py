@@ -7,13 +7,8 @@ into:
 """
 
 import re
-import os
 import numpy as np
 import torch
-from transformers import CLIPProcessor, CLIPModel
-
-# Local model path — download once with: python download_model.py
-MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "clip-vit-large-patch14")
 
 # ── Full MAL genre / theme / demographic list ────────────────────────────────
 MAL_GENRES = [
@@ -219,47 +214,16 @@ def extract_era_year(preference_text: str) -> int | None:
     return None
 
 
-# ── CLIP text encoder (lazy-loaded) ─────────────────────────────────────────
-_clip_model = None
-_clip_processor = None
-
-
+# ── CLIP text encoder (shared with recommender.py singleton) ─────────────────
 def get_safe_device() -> str:
-    if os.environ.get("FORCE_CPU") == "1":
-        return "cpu"
-    try:
-        import torch
-        if torch.cuda.is_available():
-            _ = torch.zeros(1, device="cuda")
-            return "cuda"
-    except Exception:
-        pass
-    return "cpu"
+    import recommender
+    return recommender.get_safe_device()
+
 
 def _get_clip():
-    global _clip_model, _clip_processor
-    if _clip_model is None:
-        device = get_safe_device()
-        model_target = None
-        from config import DATA_DIR, BASE_DIR
-        candidate_paths = [
-            MODEL_PATH,
-            os.path.join(DATA_DIR, "models", "clip-vit-large-patch14"),
-            os.path.join(BASE_DIR, "models", "clip-vit-large-patch14"),
-        ]
-        for p in candidate_paths:
-            if p and os.path.isdir(p):
-                model_target = p
-                break
-
-        if model_target:
-            _clip_model = CLIPModel.from_pretrained(model_target, local_files_only=True).to(device)
-            _clip_processor = CLIPProcessor.from_pretrained(model_target, local_files_only=True)
-        else:
-            _clip_model = CLIPModel.from_pretrained("openai/clip-vit-large-patch14").to(device)
-            _clip_processor = CLIPProcessor.from_pretrained("openai/clip-vit-large-patch14")
-        _clip_model.eval()
-    return _clip_model, _clip_processor
+    import recommender
+    model, processor, _device = recommender._get_clip()
+    return model, processor
 
 
 def encode_preference_text(preference_text: str) -> np.ndarray:
@@ -267,20 +231,28 @@ def encode_preference_text(preference_text: str) -> np.ndarray:
     Encode the preference string as a 768-d CLIP text embedding (L2-normalised).
     Used for visual-mood matching alongside the image embeddings.
     """
+    import recommender
     model, processor = _get_clip()
     device = next(model.parameters()).device
 
-    inputs = processor(text=[preference_text], return_tensors="pt", padding=True).to(device)
-    with torch.no_grad():
-        text_out = model.text_model(
-            input_ids=inputs["input_ids"],
-            attention_mask=inputs["attention_mask"],
-        )
-        pooled = text_out.pooler_output
-        text_feat = model.text_projection(pooled)
-        text_feat = text_feat / text_feat.norm(dim=-1, keepdim=True)
+    with recommender._clip_lock:
+        inputs = processor(
+            text=[preference_text],
+            return_tensors="pt",
+            padding=True,
+            truncation=True,
+        ).to(device)
+        with torch.no_grad():
+            text_out = model.text_model(
+                input_ids=inputs["input_ids"],
+                attention_mask=inputs["attention_mask"],
+            )
+            pooled = text_out.pooler_output
+            text_feat = model.text_projection(pooled)
+            norm = torch.clamp(text_feat.norm(dim=-1, keepdim=True), min=1e-12)
+            text_feat = text_feat / norm
 
-    return text_feat.cpu().numpy()[0]  # shape: (512,)
+    return text_feat.cpu().numpy()[0]  # shape: (768,)
 
 
 

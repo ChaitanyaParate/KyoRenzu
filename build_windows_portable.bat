@@ -46,27 +46,48 @@ if errorlevel 1 (
     exit /b 1
 )
 
-REM 2.5 Ensure Portable MPV is present in bin/
-if not exist "bin\mpv.exe" (
-    echo Downloading portable MPV media player for Windows packaging...
-    if not exist "bin" mkdir bin
-    python -c "import urllib.request, subprocess, os; url='https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261021/mpv-x86_64-20261021-git-e471496c56.7z'; req=urllib.request.Request(url, headers={'User-Agent':'Mozilla/5.0'}); open('mpv.7z','wb').write(urllib.request.urlopen(req).read()); subprocess.run(['tar','-xf','mpv.7z','-C','bin'], check=True); os.remove('mpv.7z')"
+REM 2.5 Optional Portable MPV bundling (set BUNDLE_MPV=1 to include legacy browser-mode fallback)
+if "%BUNDLE_MPV%"=="1" (
+    if not exist "bin\mpv.exe" (
+        echo [2.5/5] Downloading portable MPV media player for Windows packaging...
+        if not exist "bin" mkdir bin
+        python -c "import urllib.request, subprocess, os; url='https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261021/mpv-x86_64-20261021-git-e471496c56.7z'; req=urllib.request.Request(url, headers={'User-Agent':'Mozilla/5.0'}); open('mpv.7z','wb').write(urllib.request.urlopen(req).read()); subprocess.run(['tar','-xf','mpv.7z','-C','bin'], check=True); os.remove('mpv.7z')"
+    )
+) else (
+    echo [2.5/5] Skipping mpv.exe download ^(Electron uses built-in hls.js player; set BUNDLE_MPV=1 to bundle legacy MPV fallback^).
 )
 
 REM 2.6 Ensure Standalone POSIX Shell Runtime is present in bin/ and bin/sh/
 echo [2.6/5] Configuring standalone POSIX shell runtime in bin\sh...
 if not exist "bin\sh" mkdir bin\sh
+if not exist "bin\tmp" mkdir bin\tmp
+if not exist "bin\sh\tmp" mkdir bin\sh\tmp
+
+set "GIT_USR_BIN="
 if exist "C:\Program Files\Git\usr\bin\bash.exe" (
+    set "GIT_USR_BIN=C:\Program Files\Git\usr\bin"
+) else if exist "C:\Program Files (x86)\Git\usr\bin\bash.exe" (
+    set "GIT_USR_BIN=C:\Program Files (x86)\Git\usr\bin"
+) else if exist "%LOCALAPPDATA%\Programs\Git\usr\bin\bash.exe" (
+    set "GIT_USR_BIN=%LOCALAPPDATA%\Programs\Git\usr\bin"
+)
+
+if defined GIT_USR_BIN (
+    echo Copying POSIX tools from !GIT_USR_BIN!...
     for %%F in (bash.exe sh.exe sed.exe grep.exe awk.exe gawk.exe cat.exe cut.exe tr.exe head.exe tail.exe wc.exe printf.exe find.exe sort.exe uniq.exe nl.exe which.exe uname.exe mkdir.exe base64.exe od.exe tput.exe rm.exe mv.exe date.exe sleep.exe msys-2.0.dll msys-pcre-1.dll msys-pcre2-8-0.dll msys-intl-8.dll msys-iconv-2.dll msys-gcc_s-seh-1.dll msys-readline8.dll msys-ncursesw6.dll msys-crypto-3.dll msys-ssl-3.dll msys-z.dll msys-zstd-1.dll msys-gmp-10.dll msys-mpfr-6.dll msys-psl-5.dll msys-idn2-0.dll msys-unistring-5.dll) do (
-        if exist "C:\Program Files\Git\usr\bin\%%F" (
-            if not exist "bin\sh\%%F" copy /y "C:\Program Files\Git\usr\bin\%%F" "bin\sh\" >nul
-            if not exist "bin\%%F" copy /y "C:\Program Files\Git\usr\bin\%%F" "bin\" >nul
+        if exist "!GIT_USR_BIN!\%%F" (
+            if not exist "bin\sh\%%F" copy /y "!GIT_USR_BIN!\%%F" "bin\sh\" >nul
+            if not exist "bin\%%F" copy /y "!GIT_USR_BIN!\%%F" "bin\" >nul
         )
     )
 )
 if exist "C:\Windows\System32\curl.exe" (
     if not exist "bin\sh\curl.exe" copy /y "C:\Windows\System32\curl.exe" "bin\sh\" >nul
     if not exist "bin\curl.exe" copy /y "C:\Windows\System32\curl.exe" "bin\" >nul
+)
+if not exist "bin\sh\bash.exe" (
+    echo Error: bin\sh\bash.exe is missing. Please install Git for Windows from https://git-scm.com/download/win and rerun this script.
+    exit /b 1
 )
 
 REM 3. Build React Frontend (Vite)

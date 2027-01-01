@@ -11,6 +11,11 @@ cover_embeddings.npy
 # SQLite database (8 MB) — generated via mal_scraper.py
 anime_data.db
 user_library.db
+*.db-wal
+*.db-shm
+library_cache*.json
+ota_sync_state.json
+*.tmp
 
 # ── Output & logs ─────────────────────────────────────────────────────────────
 results/
@@ -39,6 +44,8 @@ build/
 .eggs/
 *.AppImage
 *.appimage
+*.exe
+electron-*.zip
 
 # ── Jupyter ───────────────────────────────────────────────────────────────────
 .ipynb_checkpoints/
